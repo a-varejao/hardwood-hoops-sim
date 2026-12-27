@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link, copy_button, copy_text, date_picker %}
+{% block title %}{{ day | title_date }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ day | long_date }}</h1>
+    <p>{% if games %}{{ stage_names[games[0].stage] }}, {{ games | length }} game{{ "s" if games | length != 1 }}{% if played and played.source == "nba_live" %}, played in NBA Live{% endif %}{% else %}No games{% endif %}</p>
+  </div>
+  <div class="row">
+    {% if previous %}<a class="button" href="{{ url_for('show_day', day=previous) }}">← {{ previous | title_date }}</a>{% endif %}
+    {{ date_picker(season, day) }}
+    {% if following %}<a class="button" href="{{ url_for('show_day', day=following) }}">{{ following | title_date }} →</a>{% endif %}
+  </div>
+</div>
+
+{% if is_commissioner %}
+<section class="card sim-panel" data-sim-url="{{ url_for('sim_next_day') }}" data-day-url="{{ url_for('show_day', day='DAY') }}">
+  {% if season.next_date %}
+  <div><h2>Next to play: {{ season.next_date | title_date }}</h2><p>{{ stage_names[season.next_games[0].stage] }}, {{ season.next_games | length }} game{{ "s" if season.next_games | length != 1 }}. Lineups come from the sheet when you press the button.</p></div>
+  <div class="row">
+    <button type="button" class="main" data-sim="day" data-confirm="Sim {{ season.next_date | title_date }}?">Sim {{ season.next_date | title_date }}</button>
+    <label>or everything through
+      <select data-sim-target>
+        {% for later in dates if later > season.next_date and season.next_games[0].stage == Stage.REGULAR %}<option value="{{ later }}">{{ later | title_date }}</option>{% endfor %}
+        {% if season.next_games[0].stage < Stage.FIRST_ROUND %}<option value="play-in">the end of the play-in</option>{% endif %}
+        <option value="champion">the champion</option>
+      </select>
+    </label>
+    <button type="button" data-sim="through" data-confirm="Sim all those days, with the lineups on the sheet right now?">Sim</button>
+    <button type="button" data-sim-stop hidden>Stop</button>
+  </div>
+  <div class="progress" hidden><span data-sim-status role="status"></span></div>
+  {% else %}
+  <h2>{{ teams[season.playoffs.champion_id].name }} are the champions</h2>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if day_posts %}
+<section class="card posts">
+  <h2>Forum posts</h2>
+  <div class="row">
+    {{ copy_text("Copy title", (day | title_date) ~ (" (end of regular season)" if is_season_end else "")) }}
+    {% for kind, (label, _) in day_posts.items() %}{{ copy_button("Copy " ~ label | lower, url_for("get_day_post", kind=kind, day=day), main=loop.first) }}{% endfor %}
+    {% if is_season_end %}{{ copy_button("Copy tie-breakers", url_for("get_tiebreaker_post")) }}{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if played and played.lineup_changes %}
+<details class="card" open>
+  <summary>Lineups fixed before these games</summary>
+  <ul>{% for team, changes in played.lineup_changes.items() %}{% for change in changes %}<li><b>{{ team }}</b>: {{ change }}</li>{% endfor %}{% endfor %}</ul>
+</details>
+{% endif %}
+
+<div class="games">
+  {% for game in games %}
+  <article class="card game">
+    {% for team_id in (game.away_team_id, game.home_team_id) %}
+    <div class="line {{ 'won' if played and game.winner_id == team_id }}">{{ team_link(teams[team_id]) }}<small>{{ records[team_id].wins }}–{{ records[team_id].losses }}</small>{% if played %}<strong>{{ game.get_points(team_id) }}</strong>{% endif %}</div>
+    {% endfor %}
+    {% if played %}
+    <div class="row game-foot">
+      <span>{{ "Final, OT" if game.periods > 4 else "Final" }}{% if game.game_number and game.stage > 1 %}, Game {{ game.game_number }}{% endif %}</span>
+      <a href="{{ url_for('show_game', day=day, key=game.key) }}">Box score</a>
+      {% if not is_regular %}{{ copy_button("Copy post", url_for("get_game_post", day=day, key=game.key)) }}{% endif %}
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+
+{% if can_undo and is_commissioner %}
+<form method="post" action="{{ url_for('undo') }}" data-confirm-form="Remove {{ day | title_date }} and every simmed day after it? Simming them again with the same lineups gives the same scores.">
+  <input type="hidden" name="date" value="{{ day }}"><button class="danger">Undo from {{ day | title_date }} on</button>
+</form>
+{% endif %}
+{% endblock %}

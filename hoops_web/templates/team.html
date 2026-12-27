@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link %}
+{% block title %}{{ teams[team_id].name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="row"><img src="{{ teams[team_id].logo }}" alt="" height="80"><div><h1>{{ teams[team_id].name }}</h1><p>{{ record.wins }}–{{ record.losses }}, {{ teams[team_id].conference }} Conference</p></div></div>
+</div>
+<section class="card"><h2>Player stats</h2><div class="scroll"><table class="stats sortable">
+  <thead><tr><th>Player</th><th>G</th><th>GS</th><th>Min</th><th>FG%</th><th>3P%</th><th>FT%</th><th>TO</th><th>Blk</th><th>Stl</th><th>Reb</th><th>Ast</th><th>Pts</th></tr></thead>
+  <tbody>{% for player in statistics.get_team_players(team_id) if player.games %}
+  <tr><th>{{ player.name }}</th><td>{{ player.games }}</td><td>{{ player.starts }}</td><td>{{ "%.1f" | format(player.minutes / player.games) }}</td>
+    {% for kind in ("fg", "tp", "ft") %}<td>{{ "%.1f" | format(player.get_shooting(kind)) }}</td>{% endfor %}
+    {% for stat in ("tov", "blk", "stl", "reb", "ast", "pts") %}<td>{{ "%.1f" | format(player.get_average(stat)) }}</td>{% endfor %}</tr>
+  {% endfor %}</tbody>
+</table></div></section>
+<div class="two">
+  <section class="card"><h2>Results</h2><table class="stats"><tbody>{% for game in played | reverse %}
+    <tr><td>{{ game.date | title_date }}</td><th>{{ "vs" if game.home_team_id == team_id else "at" }} {{ team_link(teams[game.get_opponent(team_id)]) }}</th>
+      <td><a href="{{ url_for('show_game', day=game.date, key=game.key) }}"><b>{{ "W" if game.winner_id == team_id else "L" }}</b> {{ game.get_points(team_id) }}–{{ game.get_points(game.get_opponent(team_id)) }}</a></td></tr>
+  {% endfor %}</tbody></table></section>
+  <section class="card"><h2>Coming up</h2><table class="stats"><tbody>{% for game in upcoming %}
+    <tr><td>{{ game.date | title_date }}</td><th>{{ "vs" if game.home_team_id == team_id else "at" }} {{ team_link(teams[game.get_opponent(team_id)]) }}</th></tr>
+  {% else %}<tr><td>No games left.</td></tr>{% endfor %}</tbody></table></section>
+</div>
+{% endblock %}

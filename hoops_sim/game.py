@@ -1,0 +1,317 @@
+import math
+import random
+from bisect import bisect_left
+
+from .enums import ChanceStart, ShotType
+from .matchup import BallUser, Matchup, clamp
+from .possession_model import (AND_ONE_ON_THREE, FAST_BREAK_QUALITY, FAST_BREAK_SECONDS, FAST_BREAK_STARTS, POINTS, SHOT_CLOCK,
+                               PossessionModel)
+from .substitutions import CLOSING_SECONDS, FOUL_LIMIT, choose_lineup
+from .team import Team
+from .team_game import PlayerGame, TeamGame
+
+TEMPO, TEMPO_SPREAD = 1.025, 0.045
+LEAD_DRAG = 0.0024
+OFFENSIVE_FOUL_SHARE = 0.24
+TEAM_OFFENSIVE_REBOUND, TEAM_DEFENSIVE_REBOUND = 0.21, 0.075
+
+RUSHED_QUALITY = -0.35
+BUZZER_SHOT = 0.6
+SUBSTITUTION_SECONDS = 200
+
+SHOT_NAMES = {ShotType.RIM: "shot at the rim", ShotType.MID_RANGE: "mid-range jumper", ShotType.THREE: "three"}
+
+
+class Game:
+    def __init__(self, model: PossessionModel, home: Team, away: Team, seed=None, neutral: bool = False, play_by_play: bool = False):
+        self.model = model
+        self.home, self.away = TeamGame(home), TeamGame(away)
+        self.home_edge = 0.0 if neutral else model.home_edge
+        self.play_by_play = play_by_play
+        self.plays = []
+        self.matchups = {}
+        self.rng = random.Random(seed)
+        self.random = self.rng.random
+        self.period = 0
+        self.clock = 0.0
+        self.elapsed = 0.0
+
+    def play(self) -> dict:
+        won_tip, lost_tip = (self.home, self.away) if self.random() < 0.5 else (self.away, self.home)
+        self.tempo = TEMPO * math.exp(self.rng.gauss(0, TEMPO_SPREAD))
+        for starts_with_ball in (won_tip, lost_tip, lost_tip, won_tip):
+            self.play_period(starts_with_ball)
+        while self.home.points == self.away.points:
+            self.play_period(self.away if self.random() < 0.5 else self.home)
+        return self.get_result()
+
+    def play_period(self, starts_with_ball: TeamGame) -> None:
+        self.period += 1
+        self.clock = 720.0 if self.period <= 4 else 300.0
+        self.offense, self.defense = starts_with_ball, self.get_opponent(starts_with_ball)
+        for team in (self.home, self.away):
+            team.start_period()
+        self.substitute(period_start=True)
+
+        start, last_substitution = ChanceStart.DEAD_BALL, self.clock
+        while self.clock > 0:
+            before = self.clock
+            start = self.play_possession(start)
+            self.offense, self.defense = self.defense, self.offense
+
+            fouled_out = any(player.box.pf >= FOUL_LIMIT for player in self.home.lineup + self.away.lineup)
+            closing_time = self.period >= 4 and before > CLOSING_SECONDS >= self.clock
+            if self.clock > 0 and (last_substitution - self.clock >= SUBSTITUTION_SECONDS or fouled_out or closing_time):
+                self.substitute()
+                last_substitution = self.clock
+        for team in (self.home, self.away):
+            team.end_period()
+
+    def substitute(self, period_start: bool = False) -> None:
+        for team in (self.home, self.away):
+            margin = team.points - self.get_opponent(team).points
+            lineup = choose_lineup(team, self.period, self.clock, self.elapsed, margin, period_start)
+            coming_in = [player.name for player in lineup if player not in team.lineup]
+            if coming_in and not period_start:
+                self.log(f"Subs in: {', '.join(coming_in)}", team)
+            team.lineup = lineup
+
+    def play_possession(self, start: ChanceStart) -> ChanceStart:
+        offense = self.offense
+        self.matchup = self.get_matchup()
+        self.had_fast_break = False
+        clock_before, points_before = self.clock, offense.points
+
+        self.check_technical_foul()
+        next_start = self.play_chances(start)
+
+        seconds, points = clock_before - self.clock, offense.points - points_before
+        self.elapsed += seconds
+        for player in self.home.lineup + self.away.lineup:
+            player.box.sec += seconds
+        offense.stats.possessions += 1
+        if start == ChanceStart.STEAL:
+            offense.stats.after_steals.count += 1
+            offense.stats.after_steals.points += points
+        if self.had_fast_break:
+            offense.stats.fast_breaks.count += 1
+            offense.stats.fast_breaks.points += points
+        return next_start
+
+    def play_chances(self, start: ChanceStart) -> ChanceStart:
+        second_chances = self.offense.stats.second_chances
+        restarted = False
+        while self.clock > 0:
+            points_before = self.offense.points
+            ending = self.play_chance(start, restarted)
+            if start == ChanceStart.OFFENSIVE_REBOUND:
+                second_chances.points += self.offense.points - points_before
+
+            if ending is None:
+                restarted = True
+                start = start if start == ChanceStart.OFFENSIVE_REBOUND else ChanceStart.DEAD_BALL
+            elif ending == ChanceStart.OFFENSIVE_REBOUND:
+                restarted = False
+                start = ending
+                second_chances.count += 1
+            else:
+                return ending
+        return ChanceStart.DEAD_BALL
+
+    def play_chance(self, start: ChanceStart, restarted: bool) -> ChanceStart | None:
+        times = self.model.time_tables[start]
+        usual_seconds = times[int(self.random() * len(times))]
+        fast_break = usual_seconds < FAST_BREAK_SECONDS and start in FAST_BREAK_STARTS
+        seconds = min(SHOT_CLOCK, usual_seconds * (0.5 if restarted else 1.0) * self.tempo * self.matchup.tempo)
+        floor_foul = self.random() < self.matchup.floor_foul
+        if floor_foul and not restarted:
+            seconds *= 0.5
+
+        rushed = seconds >= self.clock
+        if rushed:
+            seconds = self.clock
+            if self.random() > BUZZER_SHOT:
+                self.clock = 0.0
+                self.log("Time expires before a shot")
+                return ChanceStart.DEAD_BALL
+        self.clock -= seconds
+
+        if floor_foul and not rushed:
+            return self.play_floor_foul()
+        if self.random() < self.model.shot_clock_violation:
+            self.offense.stats.shot_clock_violations += 1
+            self.log("Shot clock violation")
+            return ChanceStart.DEAD_BALL
+
+        player, user = self.choose_ball_user()
+        roll = self.random()
+        if roll < user.live_turnover:
+            return self.play_live_turnover(player)
+        if roll < user.live_turnover + user.dead_turnover:
+            return self.play_dead_turnover(player)
+        self.had_fast_break |= fast_break
+        if roll < user.live_turnover + user.dead_turnover + user.fouled_on_two:
+            return self.play_shooting_foul(player, user, 2)
+        if roll < user.live_turnover + user.dead_turnover + user.fouled_on_two + user.fouled_on_three:
+            return self.play_shooting_foul(player, user, 3)
+
+        lead = clamp(self.offense.points - self.defense.points, -25, 25)
+        quality = (self.model.start_quality[start] + (FAST_BREAK_QUALITY if fast_break else 0)
+                   + (RUSHED_QUALITY if rushed else 0) - LEAD_DRAG * lead)
+        return self.play_shot(player, user, quality, fast_break)
+
+    def play_live_turnover(self, player: PlayerGame) -> ChanceStart:
+        stealer = self.pick(self.defense.lineup, self.matchup.steals)
+        player.box.tov += 1
+        stealer.box.stl += 1
+        self.log(f"{player.name} turnover, stolen by {stealer.name}")
+        return ChanceStart.STEAL
+
+    def play_dead_turnover(self, player: PlayerGame) -> ChanceStart:
+        offensive_foul = self.random() < OFFENSIVE_FOUL_SHARE
+        player.box.tov += 1
+        player.box.pf += offensive_foul
+        self.log(f"{player.name} turnover, {'offensive foul' if offensive_foul else 'out of play'}")
+        return ChanceStart.DEAD_BALL
+
+    def play_floor_foul(self) -> ChanceStart | None:
+        fouler = self.call_foul(self.matchup.floor_fouls)
+        if not self.defense.in_penalty:
+            self.log(f"Floor foul on {fouler.name}, {self.offense.name} ball")
+            return None
+        player, user = self.choose_ball_user()
+        self.log(f"Floor foul on {fouler.name}, bonus free throws for {player.name}")
+        return self.play_free_throws(player, user, 2)
+
+    def play_shooting_foul(self, player: PlayerGame, user: BallUser, shots: int) -> ChanceStart:
+        fouler = self.call_foul(self.matchup.shooting_fouls)
+        self.log(f"{player.name} fouled by {fouler.name} on a {'three' if shots == 3 else 'shot'}")
+        return self.play_free_throws(player, user, shots)
+
+    def play_shot(self, player: PlayerGame, user: BallUser, quality: float, fast_break: bool) -> ChanceStart:
+        rim, mid_range, three = self.matchup.get_shot_options(user, quality, fast_break)
+        roll = self.random()
+        shot = rim if roll < rim.share else mid_range if roll < rim.share + mid_range.share else three
+        is_three = shot.shot_type == ShotType.THREE
+        shot_name = SHOT_NAMES[shot.shot_type]
+        if fast_break:
+            shot_name = "fast-break layup" if shot.shot_type == ShotType.RIM else f"fast-break {shot_name}"
+
+        player.box.fga += 1
+        player.box.tpa += is_three
+        if self.random() >= shot.make_pct:
+            return self.play_miss(player, shot.shot_type, shot_name)
+
+        player.box.fgm += 1
+        player.box.tpm += is_three
+        self.add_points(player, POINTS[shot.shot_type])
+        assist = ""
+        if self.random() < (user.assisted_on_three if is_three else user.assisted_on_two):
+            passing = [0 if teammate is player else assists for teammate, assists in zip(self.offense.lineup, self.matchup.assists)]
+            passer = self.pick(self.offense.lineup, passing)
+            passer.box.ast += 1
+            assist = f" ({passer.name} assists)"
+        self.log(f"{player.name} makes a {shot_name}{assist}")
+
+        if self.random() < (AND_ONE_ON_THREE if is_three else user.and_one):
+            fouler = self.call_foul(self.matchup.shooting_fouls)
+            self.log(f"And one, foul on {fouler.name}")
+            return self.play_free_throws(player, user, 1)
+        return ChanceStart.MADE_SHOT
+
+    def play_miss(self, player: PlayerGame, shot_type: ShotType, shot_name: str) -> ChanceStart:
+        block = ""
+        if self.random() < self.matchup.blocked_share[shot_type]:
+            blocker = self.pick(self.defense.lineup, self.matchup.blocks)
+            blocker.box.blk += 1
+            block = f", blocked by {blocker.name}"
+        self.log(f"{player.name} misses a {shot_name}{block}")
+        return self.play_rebound(shot_type)
+
+    def play_free_throws(self, player: PlayerGame, user: BallUser, shots: int) -> ChanceStart:
+        made = [self.shoot_free_throw(player, user) for _ in range(shots)]
+        self.log(f"{player.name} makes {sum(made)} of {shots} at the line")
+        return ChanceStart.MADE_FREE_THROW if made[-1] else self.play_rebound(ShotType.FREE_THROW)
+
+    def play_rebound(self, shot_type: ShotType) -> ChanceStart:
+        if self.random() < self.matchup.offensive_rebound_pct[shot_type]:
+            if self.random() < TEAM_OFFENSIVE_REBOUND:
+                self.offense.stats.team_offensive_rebounds += 1
+                self.log(f"Offensive rebound, {self.offense.name} keep it")
+            else:
+                rebounder = self.pick(self.offense.lineup, self.matchup.offensive_rebounding)
+                rebounder.box.orb += 1
+                self.log(f"Offensive rebound by {rebounder.name}")
+            return ChanceStart.OFFENSIVE_REBOUND
+
+        if self.random() < TEAM_DEFENSIVE_REBOUND:
+            self.defense.stats.team_defensive_rebounds += 1
+            return ChanceStart.DEAD_BALL
+        rebounder = self.pick(self.defense.lineup, self.matchup.defensive_rebounding)
+        rebounder.box.drb += 1
+        self.log(f"{rebounder.name} rebounds")
+        return ChanceStart.DEFENSIVE_REBOUND
+
+    def check_technical_foul(self) -> None:
+        if self.random() >= self.model.league.technical_fouls:
+            return
+        player, user = max(zip(self.offense.lineup, self.matchup.ball_users), key=lambda pair: pair[1].free_throw_pct)
+        made = self.shoot_free_throw(player, user)
+        self.log(f"Technical foul on {self.defense.name}: {player.name} {'makes' if made else 'misses'} the free throw")
+
+    def choose_ball_user(self) -> tuple[PlayerGame, BallUser]:
+        i = min(4, bisect_left(self.matchup.usage_cutoffs, self.random()))
+        return self.offense.lineup[i], self.matchup.ball_users[i]
+
+    def pick(self, lineup: tuple[PlayerGame, ...], weights: list[float]) -> PlayerGame:
+        roll = self.random() * sum(weights)
+        for player, weight in zip(lineup, weights):
+            roll -= weight
+            if roll <= 0:
+                return player
+        return lineup[-1]
+
+    def call_foul(self, foul_rates: list[float]) -> PlayerGame:
+        fouler = self.pick(self.defense.lineup, foul_rates)
+        fouler.box.pf += 1
+        self.defense.fouls += 1
+        self.defense.late_fouls += self.clock <= 120
+        return fouler
+
+    def shoot_free_throw(self, player: PlayerGame, user: BallUser) -> bool:
+        made = self.random() < user.free_throw_pct
+        player.box.fta += 1
+        player.box.ftm += made
+        if made:
+            self.add_points(player, 1)
+        return made
+
+    def add_points(self, scorer: PlayerGame, points: int) -> None:
+        scorer.box.pts += points
+        self.offense.points += points
+        for player in self.offense.lineup:
+            player.box.plus_minus += points
+        for player in self.defense.lineup:
+            player.box.plus_minus -= points
+
+    def get_opponent(self, team: TeamGame) -> TeamGame:
+        return self.away if team is self.home else self.home
+
+    def get_matchup(self) -> Matchup:
+        lineups = (self.offense.lineup, self.defense.lineup)
+        if lineups not in self.matchups:
+            home_edge = self.home_edge if self.offense is self.home else -self.home_edge
+            self.matchups[lineups] = Matchup(self.model, *([player.card for player in lineup] for lineup in lineups), home_edge)
+        return self.matchups[lineups]
+
+    def log(self, text: str, team: TeamGame | None = None) -> None:
+        if self.play_by_play:
+            period = f"Q{self.period}" if self.period <= 4 else f"OT{self.period - 4}"
+            clock = f"{period} {int(self.clock // 60)}:{int(self.clock % 60):02d}"
+            self.plays.append((clock, (team or self.offense).name, text, self.home.points, self.away.points))
+
+    def get_result(self) -> dict:
+        home, away = self.home, self.away
+        return {"home": home.name, "away": away.name, "home_pts": home.points, "away_pts": away.points, "periods": self.period,
+                "home_box": home.get_box_score(), "away_box": away.get_box_score(),
+                "home_team": home.get_totals(), "away_team": away.get_totals(), "plays": self.plays}

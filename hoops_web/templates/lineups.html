@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link %}
+{% block title %}Lineups{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Lineups</h1><p>From the league's Google Sheet. Players who can't play are taken out, empty spots are filled, and what changed is listed.</p></div></div>
+<div class="games">
+  {% for team_id, lineup in lineups.items() %}
+  <article class="card">
+    <h2>{{ team_link(teams[team_id]) }}</h2>
+    <table class="stats"><tbody>
+      {% for player, minutes in lineup.get_planned_minutes() %}
+      <tr {% if loop.index == 6 %}class="bench-start"{% endif %}><td>{{ ("C", "PF", "SF", "SG", "PG")[loop.index0] if loop.index <= 5 }}</td><th>{{ player.name }}</th><td>{{ "%.0f" | format(minutes) }} min</td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% if lineup.changes %}<ul class="fixes">{% for change in lineup.changes %}<li>{{ change }}</li>{% endfor %}</ul>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

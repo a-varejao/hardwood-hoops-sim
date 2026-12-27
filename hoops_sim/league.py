@@ -1,0 +1,86 @@
+from dataclasses import replace
+from pathlib import Path
+
+from .league_data import LeagueData
+from .pbp_stats import PbpStatsService
+from .player_card import NBA_NAMES, PlayerCard, normalize_name
+from .possession_model import PossessionModel
+from .team import Team
+
+POSITION_GROUPS = {"PG": "G", "SG": "G", "SF": "W", "PF": "B", "C": "B"}
+NO_EPM_PENALTY = 1.5
+
+
+class League:
+    def __init__(self, data_folder: Path, players: list[dict] | None = None):
+        data = LeagueData(data_folder, players)
+        self.teams, self.players, epm = data.teams, data.players, data.epm
+
+        stats = PbpStatsService(Path(data_folder) / "pbpstats")
+        nba_cards = stats.get_player_cards()
+        nba_ids = self._match_players(nba_cards, epm)
+        for player_id, nba_id in nba_ids.items():
+            nba_cards[nba_id].position_group = self._get_position_group(player_id) or nba_cards[nba_id].position_group
+        group_averages = stats.add_rates(nba_cards)
+        stats.add_pace(nba_cards)
+
+        self.cards = {}
+        for player_id, player in self.players.items():
+            if player_id in nba_ids:
+                card = replace(nba_cards[nba_ids[player_id]], player_id=player_id, name=player["name"])
+            else:
+                group = self._get_position_group(player_id) or "W"
+                card = PlayerCard(player["name"], group, player_id, **group_averages[group])
+            self.cards[player_id] = card
+        self._add_epm(epm)
+
+        self.model = PossessionModel(stats.get_league_averages(), stats.get_average_player(list(nba_cards.values())))
+        for card in self.cards.values():
+            self.model.fit_shot_quality(card)
+
+    def _get_position_group(self, player_id: int) -> str | None:
+        return POSITION_GROUPS.get(self.players[player_id]["position"])
+
+    def _match_players(self, nba_cards: dict[str, PlayerCard], epm: dict[int, dict]) -> dict[int, str]:
+        nba_id_by_name = {normalize_name(card.name): nba_id
+                          for nba_id, card in sorted(nba_cards.items(), key=lambda item: item[1].possessions)}
+        matches = {}
+        for player_id, player in self.players.items():
+            name = normalize_name(player["name"])
+            nba_name = normalize_name(epm[player_id]["nba_name"]) if player_id in epm else ""
+            for option in (nba_name, name, NBA_NAMES.get(name)):
+                if option in nba_id_by_name:
+                    matches[player_id] = nba_id_by_name[option]
+                    break
+        return matches
+
+    def _add_epm(self, epm: dict[int, dict]) -> None:
+        rated = [player_id for player_id in epm if self.players[player_id]["overall"]]
+        minutes = {player_id: self.cards[player_id].minutes for player_id in epm}
+        average_overall = sum(self.players[player_id]["overall"] for player_id in rated) / len(rated)
+        over_average = {player_id: self.players[player_id]["overall"] - average_overall for player_id in rated}
+
+        for side in ("epm_off", "epm_def"):
+            average_minute = sum(epm[player_id][side] * minutes[player_id] for player_id in epm) / sum(minutes.values())
+            average_player = sum(epm[player_id][side] for player_id in rated) / len(rated)
+            per_overall = (sum(over_average[player_id] * epm[player_id][side] for player_id in rated)
+                           / sum(over ** 2 for over in over_average.values()))
+            for player_id, card in self.cards.items():
+                overall = self.players[player_id]["overall"]
+                if player_id in epm:
+                    setattr(card, side, epm[player_id][side] - average_minute)
+                elif overall:
+                    estimate = average_player + per_overall * (overall - average_overall)
+                    setattr(card, side, estimate - average_minute - NO_EPM_PENALTY / 2)
+        self.cards = {player_id: card for player_id, card in self.cards.items() if player_id in epm or self.players[player_id]["overall"]}
+
+    def get_nba_teams(self) -> dict[str, Team]:
+        rosters = {}
+        for card in {card.nba_id: card for card in self.cards.values() if card.nba_team and card.minutes}.values():
+            rosters.setdefault(card.nba_team, []).append(card)
+        teams = {}
+        for name, roster in sorted(rosters.items()):
+            top_ten = sorted(roster, key=lambda card: -card.minutes)[:10]
+            if len(top_ten) >= 8:
+                teams[name] = Team(name, top_ten, [card.minutes for card in top_ten])
+        return teams

@@ -1,0 +1,97 @@
+import gzip
+import json
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .league_games import PlayedDay
+
+
+class DayAlreadyPlayedError(Exception):
+    pass
+
+
+class SeasonStore:
+    TABLES = ("CREATE TABLE IF NOT EXISTS days (season TEXT, date TEXT, saved_at TEXT, data {blob}, PRIMARY KEY (season, date))",
+              "CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, saved_at TEXT, data {blob})")
+
+    def __init__(self, database: str):
+        self.database = database
+        self.is_postgres = database.startswith(("postgres://", "postgresql://"))
+        self.loaded_days = {}
+        for table in self.TABLES:
+            self._execute(table.format(blob="BYTEA" if self.is_postgres else "BLOB"))
+
+    def _connect(self):
+        if self.is_postgres:
+            import psycopg
+            return psycopg.connect(self.database, prepare_threshold=None)  # a shared connection pool can't keep prepared statements
+        Path(self.database).parent.mkdir(parents=True, exist_ok=True)
+        return sqlite3.connect(self.database)
+
+    def _execute(self, sql: str, rows: list[tuple] = ((),)) -> list[tuple]:
+        connection = self._connect()
+        try:
+            with connection:
+                cursor = connection.cursor()
+                for values in rows:
+                    cursor.execute(sql.replace("?", "%s") if self.is_postgres else sql, values)
+                return cursor.fetchall() if cursor.description else []
+        except Exception as error:
+            if type(error).__name__ in ("IntegrityError", "UniqueViolation"):
+                raise DayAlreadyPlayedError("That day has already been played") from error
+            raise
+        finally:
+            connection.close()
+
+    def get_days(self, season: str) -> list[PlayedDay]:
+        saved = dict(self._execute("SELECT date, saved_at FROM days WHERE season = ? ORDER BY date", [(season,)]))
+        missing = [date for date, saved_at in saved.items() if self.loaded_days.get((season, date), (None,))[0] != saved_at]
+        if missing:
+            rows = self._execute("SELECT date, saved_at, data FROM days WHERE season = ? AND date >= ? AND date <= ?",
+                                 [(season, min(missing), max(missing))])
+            for date, saved_at, data in rows:
+                self.loaded_days[season, date] = saved_at, PlayedDay.from_json(unpack(data))
+        return [self.loaded_days[season, date][1] for date in saved]
+
+    def add_days(self, season: str, days: list[PlayedDay]) -> None:
+        self._execute("INSERT INTO days VALUES (?, ?, ?, ?)", [(season, day.date, get_time(), pack(day.to_json())) for day in days])
+
+    def archive_season(self, season: str, archive: str) -> None:
+        self._execute("UPDATE days SET season = ? WHERE season = ?", [(archive, season)])
+
+    def delete_days(self, season: str, from_date: str) -> None:
+        self._execute("DELETE FROM days WHERE season = ? AND date >= ?", [(season, from_date)])
+
+    def get_file(self, name: str) -> bytes | None:
+        rows = self._execute("SELECT data FROM files WHERE name = ?", [(name,)])
+        return gzip.decompress(bytes(rows[0][0])) if rows else None
+
+    def get_file_times(self) -> dict[str, str]:
+        return dict(self._execute("SELECT name, saved_at FROM files"))
+
+    def get_secret(self, name: str) -> str:
+        self._execute("INSERT INTO files VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING",
+                      [(name, get_time(), gzip.compress(secrets.token_hex(32).encode()))])
+        return self.get_text(name)
+
+    def get_text(self, name: str) -> str | None:
+        content = self.get_file(name)
+        return content.decode() if content is not None else None
+
+    def save_file(self, name: str, content: bytes) -> None:
+        self._execute("INSERT INTO files VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET saved_at = excluded.saved_at, data = excluded.data",
+                      [(name, get_time(), gzip.compress(content))])
+
+
+def get_time() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def pack(day: dict) -> bytes:
+    return gzip.compress(json.dumps(day, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def unpack(data: bytes) -> dict:
+    return json.loads(gzip.decompress(bytes(data)))

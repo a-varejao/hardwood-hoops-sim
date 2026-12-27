@@ -1,0 +1,74 @@
+{% macro nav_link(text, endpoint) -%}
+<a href="{{ url_for(endpoint) }}" {% if request.endpoint == endpoint %}aria-current="page"{% endif %}>{{ text }}</a>
+{%- endmacro %}
+
+{% macro team_link(team, short=False) -%}
+<a class="team" style="--team: {{ team.color if team.color == 'darkred' else '#' ~ team.color }}" href="{{ url_for('show_team', team_id=team.team_id) }}"><img src="{{ team.small_logo }}" alt="" width="22" height="22" loading="lazy">{{ team.abbrev if short else team.name }}</a>
+{%- endmacro %}
+
+{% macro copy_button(text, url, main=False) -%}
+<button type="button" class="{{ 'main' if main }}" data-copy-url="{{ url }}">{{ text }}</button>
+{%- endmacro %}
+
+{% macro copy_text(text, content) -%}
+<button type="button" class="quiet" data-copy-text="{{ content }}">{{ text }}</button>
+{%- endmacro %}
+
+{% macro date_picker(season, day, dates=None) -%}
+<form class="date-picker" method="get">
+  {% for key, value in request.args.items() if key != "date" %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+  <label>Date <input type="date" name="date" value="{{ day }}" min="{{ season.get_dates() | first }}" max="{{ season.get_dates() | last }}" data-submit></label>
+</form>
+{%- endmacro %}
+
+{% macro box_score(game, team_id, teams) %}
+{% set box = game.get_box(team_id) %}
+{% set is_ours = box and "plus_minus" in box[0] %}
+<section class="card">
+  <h2>{{ team_link(teams[team_id]) }}</h2>
+  <div class="scroll">
+    <table class="stats">
+      <thead><tr><th>Player</th><th>Min</th><th>FG</th><th>3PT</th><th>FT</th>{% if is_ours %}<th>OReb</th>{% endif %}<th>Reb</th><th>Ast</th><th>Stl</th><th>Blk</th><th>TO</th>{% if is_ours %}<th>PF</th><th>+/−</th>{% endif %}<th>Pts</th></tr></thead>
+      <tbody>
+        {% for line in box %}
+        <tr {% if loop.index == 6 %}class="bench-start"{% endif %}>
+          <th>{{ line.name }}</th><td>{{ "%.0f" | format(line.min) }}</td>
+          <td>{{ line.fgm }}–{{ line.fga }}</td><td>{{ line.tpm }}–{{ line.tpa }}</td><td>{{ line.ftm }}–{{ line.fta }}</td>
+          {% if is_ours %}<td>{{ line.orb }}</td>{% endif %}<td>{{ line.reb }}</td><td>{{ line.ast }}</td><td>{{ line.stl }}</td><td>{{ line.blk }}</td><td>{{ line.tov }}</td>
+          {% if is_ours %}<td>{{ line.pf }}</td><td>{{ "%+d" | format(line.plus_minus) }}</td>{% endif %}<td><b>{{ line.pts }}</b></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr>
+        <th>Totals</th><td></td>
+        {% for kind in ("fg", "tp", "ft") %}<td>{{ box | sum(attribute=kind ~ "m") }}–{{ box | sum(attribute=kind ~ "a") }}</td>{% endfor %}
+        {% for stat in (["orb"] if is_ours else []) + ["reb", "ast", "stl", "blk", "tov"] + (["pf"] if is_ours else []) %}<td>{{ box | sum(attribute=stat) }}</td>{% endfor %}
+        {% if is_ours %}<td></td>{% endif %}<td><b>{{ game.get_points(team_id) }}</b></td>
+      </tr></tfoot>
+    </table>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro score_board(game, teams) %}
+<section class="score-board">
+  {% for team_id in (game.away_team_id, game.home_team_id) %}
+  <div class="side {{ 'won' if game.winner_id == team_id }}"><img src="{{ teams[team_id].logo }}" alt="" height="90"><h2>{{ teams[team_id].name }}</h2><strong>{{ game.get_points(team_id) }}</strong></div>
+  {% if loop.first %}<span class="at">{{ "OT" if game.periods > 4 else "@" }}</span>{% endif %}
+  {% endfor %}
+</section>
+{% if game.by_period %}
+<div class="scroll narrow">
+  <table class="stats">
+    <thead><tr><th></th>{% for period in game.by_period.home %}<th>{{ loop.index if loop.index <= 4 else "OT" ~ (loop.index - 4 if loop.index > 5 else "") }}</th>{% endfor %}<th>Final</th>
+      {% for factor in game.four_factors.home %}<th>{{ factor }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for side, team_id in (("away", game.away_team_id), ("home", game.home_team_id)) %}
+      <tr><th>{{ teams[team_id].abbrev }}</th>{% for points in game.by_period[side] %}<td>{{ points }}</td>{% endfor %}<td><b>{{ game.get_points(team_id) }}</b></td>
+        {% for value in game.four_factors[side].values() %}<td>{{ "%.1f" | format(value) }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endmacro %}

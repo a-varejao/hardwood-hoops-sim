@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link, copy_button, copy_text %}
+{% macro series_card(series) %}
+<article class="card series">
+  {% for team_id in series.team_ids %}
+  <div class="line {{ 'won' if series.winner_id == team_id }}"><small>{{ series.get_seed(team_id) }}</small>{{ team_link(teams[team_id]) }}<strong>{{ series.get_wins(team_id) }}</strong></div>
+  {% endfor %}
+  {% if series.games %}<ol>{% for game in series.games %}<li><a href="{{ url_for('show_game', day=game.date, key=game.key) }}">{{ teams[game.winner_id].abbrev }} {{ [game.home_pts, game.away_pts] | max }}–{{ [game.home_pts, game.away_pts] | min }}{{ " OT" if game.periods > 4 }}</a></li>{% endfor %}</ol>{% endif %}
+  <div class="row">{{ copy_text("Copy title", get_title(series)) }}{{ copy_button("Copy opening post", url_for("get_series_post", key=series.key)) }}</div>
+</article>
+{% endmacro %}
+{% block title %}Playoffs{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Playoffs</h1>
+  <p>{% if playoffs.champion_id is not none %}{{ teams[playoffs.champion_id].name }} are the champions.{% elif playoffs.series %}Each round appears once the one before it is over.{% else %}The bracket fills in when the regular season ends, on {{ season.schedule | max | title_date }}.{% endif %}</p></div>
+  {% if playoffs.series %}<div class="row">{{ copy_button("Copy tie-breakers", url_for("get_tiebreaker_post")) }}</div>{% endif %}
+</div>
+{% for stage in Stage if playoffs.get_stage(stage) %}
+<section>
+  <h2>{{ stage_names[stage] }}</h2>
+  {% for conference in conferences if stage != Stage.FINALS %}
+  <h3>{{ conference }}</h3>
+  <div class="bracket">{% for series in playoffs.get_stage(stage) if series.conference == conference %}{{ series_card(series) }}{% endfor %}</div>
+  {% else %}
+  <div class="bracket">{% for series in playoffs.get_stage(stage) %}{{ series_card(series) }}{% endfor %}</div>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}

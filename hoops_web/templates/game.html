@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "parts.html" import box_score, score_board, copy_button %}
+{% block title %}{{ teams[game.away_team_id].abbrev }} at {{ teams[game.home_team_id].abbrev }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ teams[game.away_team_id].name }} at {{ teams[game.home_team_id].name }}</h1><p>{{ stage_names[game.stage] }}, {{ day | long_date }}</p></div>
+  <div class="row"><a class="button" href="{{ url_for('show_day', day=day) }}">← All games</a>{{ copy_button("Copy post", url_for("get_game_post", day=day, key=game.key), main=True) }}</div>
+</div>
+{{ score_board(game, teams) }}
+{{ box_score(game, game.away_team_id, teams) }}
+{{ box_score(game, game.home_team_id, teams) }}
+{% endblock %}

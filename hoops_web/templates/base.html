@@ -1,0 +1,31 @@
+{% from "parts.html" import nav_link %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Hardwood Hoops</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}">
+  <script src="{{ url_for('static', filename='site.js') }}" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="{{ url_for('show_day') }}">Hardwood Hoops <span>{{ league_season }}</span></a>
+    <nav>
+      {{ nav_link("Games", "show_day") }}
+      {{ nav_link("Standings", "show_standings") }}
+      {{ nav_link("Stats", "show_stats") }}
+      {{ nav_link("Playoffs", "show_playoffs") }}
+      {{ nav_link("Any matchup", "show_matchup") }}
+      {{ nav_link("Lineups", "show_lineups") }}
+      {{ nav_link("Commissioner", "commissioner") }}
+    </nav>
+  </header>
+  <main>
+    {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer>Player impact is based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ epm_date | long_date }}). Player stats from <a href="https://www.pbpstats.com">pbpstats</a>.</footer>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
