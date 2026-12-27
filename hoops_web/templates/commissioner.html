@@ -19,6 +19,16 @@
   {{ season.days | length }} days and {{ season.games | length }} games played.</p>
   <div class="row"><a class="button main" href="{{ url_for('show_day') }}">Open</a></div>
 </section>
+{% set simmed_dates = season.get_simmed_dates() %}
+{% if simmed_dates %}
+<section class="card"><h2>Undo simmed days</h2>
+  <p>Removes the day you pick and every simmed day after it, playoffs included. Days played in NBA Live stay.</p>
+  <form class="row" method="post" action="{{ url_for('undo') }}" data-confirm-form="Remove that day and every simmed day after it? This can't be reversed." data-busy="Removing…">
+    <label>Go back to before <select name="date">{% for date in simmed_dates %}<option value="{{ date }}">{{ date | title_date }}</option>{% endfor %}</select></label>
+    <button>Undo</button>
+  </form>
+</section>
+{% endif %}
 <section class="card"><h2>Each game day</h2>
   <ol>
     <li>Open <b>Games</b> and press <b>Sim</b>. Lineups are read from the sheet at that moment.</li>
@@ -27,8 +37,8 @@
   </ol>
 </section>
 <section class="card"><h2>Player data</h2>
-  <p>{{ "This updates by itself the first time the site is used each day." if not is_open else "On this PC, press the button to update. Online it happens every day by itself." }} EPM is from {{ epm_date | long_date }}.</p>
-  <form class="row" method="post" action="{{ url_for('update_now') }}" data-busy="Updating…"><button>Update now</button><span class="muted">EPM and this season's NBA stats. Takes up to a minute.</span></form>
+  <p>{{ "This updates by itself the first time the site is used each day." if not is_open else "On this PC, press the button to update. Online it happens every day by itself." }} In use: {% for name, day in impact_dates.items() %}{{ name }} from {{ day | long_date }}{{ "; " if not loop.last }}{% endfor %}.</p>
+  <form class="row" method="post" action="{{ url_for('update_now') }}" data-busy="Updating…"><button>Update now</button><span class="muted">EPM, DARKO, LEBRON and this season's NBA stats. Takes up to a minute.</span></form>
   {% if last_update %}<p class="muted">Last update: {{ last_update }}</p>{% endif %}
 </section>
 {% if can_start_new_season %}

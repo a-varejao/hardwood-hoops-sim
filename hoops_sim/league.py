@@ -1,6 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 
+from .impact import Impact, blend_impact
 from .league_data import LeagueData
 from .pbp_stats import PbpStatsService
 from .player_card import NBA_NAMES, PlayerCard, normalize_name
@@ -8,7 +9,7 @@ from .possession_model import PossessionModel
 from .team import Team
 
 POSITION_GROUPS = {"PG": "G", "SG": "G", "SF": "W", "PF": "B", "C": "B"}
-NO_EPM_PENALTY = 1.5
+NO_IMPACT_PENALTY = 1.5
 
 
 class League:
@@ -32,7 +33,10 @@ class League:
                 group = self._get_position_group(player_id) or "W"
                 card = PlayerCard(player["name"], group, player_id, **group_averages[group])
             self.cards[player_id] = card
-        self._add_epm(epm)
+        metrics = [{player_id: Impact(row["epm_off"], row["epm_def"]) for player_id, row in epm.items()}]
+        for table in data.impact_tables.values():
+            metrics.append({player_id: Impact(*table.players[nba_id]) for player_id, nba_id in nba_ids.items() if nba_id in table.players})
+        self._add_impact(blend_impact(metrics, {player_id: card.minutes for player_id, card in self.cards.items()}))
 
         self.model = PossessionModel(stats.get_league_averages(), stats.get_average_player(list(nba_cards.values())))
         for card in self.cards.values():
@@ -54,25 +58,25 @@ class League:
                     break
         return matches
 
-    def _add_epm(self, epm: dict[int, dict]) -> None:
-        rated = [player_id for player_id in epm if self.players[player_id]["overall"]]
-        minutes = {player_id: self.cards[player_id].minutes for player_id in epm}
+    def _add_impact(self, impact: dict[int, Impact]) -> None:
+        rated = [player_id for player_id in impact if self.players[player_id]["overall"]]
         average_overall = sum(self.players[player_id]["overall"] for player_id in rated) / len(rated)
         over_average = {player_id: self.players[player_id]["overall"] - average_overall for player_id in rated}
+        total_minutes = sum(self.cards[player_id].minutes for player_id in impact)
 
-        for side in ("epm_off", "epm_def"):
-            average_minute = sum(epm[player_id][side] * minutes[player_id] for player_id in epm) / sum(minutes.values())
-            average_player = sum(epm[player_id][side] for player_id in rated) / len(rated)
-            per_overall = (sum(over_average[player_id] * epm[player_id][side] for player_id in rated)
+        for side, field in enumerate(("impact_off", "impact_def")):
+            average_minute = sum(impact[player_id][side] * self.cards[player_id].minutes for player_id in impact) / total_minutes
+            average_player = sum(impact[player_id][side] for player_id in rated) / len(rated)
+            per_overall = (sum(over_average[player_id] * impact[player_id][side] for player_id in rated)
                            / sum(over ** 2 for over in over_average.values()))
             for player_id, card in self.cards.items():
                 overall = self.players[player_id]["overall"]
-                if player_id in epm:
-                    setattr(card, side, epm[player_id][side] - average_minute)
+                if player_id in impact:
+                    setattr(card, field, impact[player_id][side] - average_minute)
                 elif overall:
                     estimate = average_player + per_overall * (overall - average_overall)
-                    setattr(card, side, estimate - average_minute - NO_EPM_PENALTY / 2)
-        self.cards = {player_id: card for player_id, card in self.cards.items() if player_id in epm or self.players[player_id]["overall"]}
+                    setattr(card, field, estimate - average_minute - NO_IMPACT_PENALTY / 2)
+        self.cards = {player_id: card for player_id, card in self.cards.items() if player_id in impact or self.players[player_id]["overall"]}
 
     def get_nba_teams(self) -> dict[str, Team]:
         rosters = {}

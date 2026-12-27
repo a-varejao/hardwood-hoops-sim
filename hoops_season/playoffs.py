@@ -6,7 +6,7 @@ from .league_games import PlayedGame, ScheduledGame
 from .standings import CONFERENCES, Standings
 
 FIRST_ROUND_SEEDS = ((1, 8), (4, 5), (3, 6), (2, 7))
-HIGH_SEED_HOME_GAMES, FINALS_HOME_GAMES = (1, 2, 5, 7), (1, 2, 6, 7)
+HIGH_SEED_HOME_GAMES = (1, 2, 5, 7)
 STAGE_STARTS = {Stage.PLAY_IN: 2, Stage.FIRST_ROUND: 6, Stage.SECOND_ROUND: 13, Stage.CONFERENCE_FINALS: 20, Stage.FINALS: 27}
 
 
@@ -49,8 +49,7 @@ class Series:
 
     def get_next_game(self) -> ScheduledGame:
         number = len(self.games) + 1
-        home_games = FINALS_HOME_GAMES if self.stage == Stage.FINALS else HIGH_SEED_HOME_GAMES
-        home, away = self.team_ids if number in home_games else reversed(self.team_ids)
+        home, away = self.team_ids if number in HIGH_SEED_HOME_GAMES else reversed(self.team_ids)
         return ScheduledGame(add_days(self.first_date, number - 1), home, away, self.stage, f"{self.key}-{number}", number)
 
 

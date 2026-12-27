@@ -4,11 +4,14 @@ import tempfile
 from pathlib import Path
 
 from hoops_season.season_store import SeasonStore
+from hoops_sim.darko_service import DarkoService
 from hoops_sim.epm_service import EpmService, match_epm
 from hoops_sim.google_sheet import GoogleSheetService
-from hoops_sim.league_data import LEAGUE_FILE
+from hoops_sim.league_data import IMPACT_FILES, LEAGUE_FILE
+from hoops_sim.lebron_service import LebronService
 from hoops_sim.pbp_stats import PbpStatsService
 
+IMPACT_SERVICES = {"DARKO": DarkoService, "LEBRON": LebronService}
 FEWEST_EPM_ROWS = 200
 
 
@@ -47,6 +50,15 @@ class DataFolder:
         players = GoogleSheetService().get_players()
         league |= {"epm_date": epm_date, "epm": match_epm(rows, players, league["epm"]), "players": players}
         self._save(LEAGUE_FILE, json.dumps(league, ensure_ascii=False).encode())
+        return True
+
+    def download_impact(self, name: str) -> bool:
+        file = IMPACT_FILES[name]
+        saved = json.loads((self.path / file).read_text(encoding="utf-8"))
+        table = IMPACT_SERVICES[name]().get_table()
+        if table.date <= saved["date"]:
+            return False
+        self._save(file, json.dumps(table._asdict()).encode())
         return True
 
     def download_stats(self) -> bool:

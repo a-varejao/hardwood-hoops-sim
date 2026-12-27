@@ -5,6 +5,8 @@ from dataclasses import dataclass
 LINEUP_RATES = ("usage", "offensive_rebounding", "defensive_rebounding", "assists", "steals", "blocks", "shooting_fouls",
                 "floor_fouls", "offensive_fouls_drawn", "pace")
 
+SHOOTER_THREES = 2.0
+
 NBA_NAMES = {"shai g alexander": "shai gilgeous alexander", "nahshon hyland": "bones hyland", "dom barlow": "dominick barlow",
              "scottie pippen": "scotty pippen", "mohamed bamba": "mo bamba"}
 
@@ -45,14 +47,27 @@ class PlayerCard:
     offensive_fouls_drawn: float = 0.0
     pace: float = 0.0
 
-    epm_off: float = 0.0
-    epm_def: float = 0.0
+    impact_off: float = 0.0
+    impact_def: float = 0.0
     shot_quality_off: float = 0.0
     shot_quality_def: float = 0.0
 
     @property
-    def epm(self) -> float:
-        return self.epm_off + self.epm_def
+    def impact(self) -> float:
+        return self.impact_off + self.impact_def
+
+    @property
+    def on_ball(self) -> float:
+        assisted = (1 - self.three_share) * self.assisted_on_two + self.three_share * self.assisted_on_three
+        return self.usage * (1 - assisted)
+
+    @property
+    def creation(self) -> float:
+        return self.on_ball + self.assists
+
+    @property
+    def spacing(self) -> float:
+        return min(1.0, 100 * self.usage * self.three_share * self.three_pct / SHOOTER_THREES)
 
 
 def normalize_name(name: str) -> str:

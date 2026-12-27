@@ -20,19 +20,19 @@ class GoogleSheetService:
 
     def get_players(self) -> list[dict]:
         header, *rows = self.get_tab("players.dbf")
-        needed = ("NAME", "FNAME", "PLAYERID", "POSITION", "POSITION2", "OVERALLRTG", "FATIGUE")
+        needed = ("NAME", "FNAME", "PLAYERID", "POSITION", "POSITION2", "OVERALLRTG")
         missing = [column for column in needed if column not in header]
         if missing:
             raise ValueError(f"The sheet's players.dbf tab changed: missing {', '.join(missing)}")
 
         players = []
         for row in rows:
-            values = dict(zip(header[:header.index("FATIGUE") + 1], row))
+            values = {column: row[header.index(column)] for column in needed}
             player_id = to_int(values["PLAYERID"])
             if player_id is None or values["NAME"] in ("", "NAME"):
                 continue
             players.append({"player_id": player_id, "name": " ".join(f"{values['FNAME']} {values['NAME']}".split()),
-                            "first_name": values["FNAME"].strip(), "overall": to_int(values["OVERALLRTG"]), "stamina": to_int(values["FATIGUE"]),
+                            "first_name": values["FNAME"].strip(), "overall": to_int(values["OVERALLRTG"]),
                             "sheet_position": to_position(values["POSITION"]), "sheet_position2": to_position(values["POSITION2"])})
         if len(players) < 400:
             raise ValueError(f"Only {len(players)} players read from the sheet's players.dbf tab")

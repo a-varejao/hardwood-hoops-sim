@@ -88,8 +88,8 @@ class PossessionModel:
         card.shot_quality_off = card.shot_quality_def = 0.0
         for _ in range(5):
             scored, allowed = self.get_points_per_possession(lineup, self.average_lineup)
-            card.shot_quality_off += (CLOSE_GAME_BOOST * card.epm_off / 100 - (scored - self.average_points)) / self.league.shots
-            card.shot_quality_def += (CLOSE_GAME_BOOST * card.epm_def / 100 - (self.average_points - allowed)) / self.league.shots
+            card.shot_quality_off += (CLOSE_GAME_BOOST * card.impact_off / 100 - (scored - self.average_points)) / self.league.shots
+            card.shot_quality_def += (CLOSE_GAME_BOOST * card.impact_def / 100 - (self.average_points - allowed)) / self.league.shots
 
     def get_points_per_possession(self, home: list[PlayerCard], away: list[PlayerCard], home_edge: float = 0.0) -> tuple[float, float]:
         home_values = self.get_possession_values(Matchup(self, home, away, home_edge))

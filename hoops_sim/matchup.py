@@ -8,7 +8,12 @@ STEALS_POWER = 1.24
 FOULS_POWER = 0.62
 OFFENSIVE_REBOUNDING_POWER = 1.10
 DEFENSIVE_REBOUNDING_POWER = 0.70
+SPACING_TWO_PCT = 0.015
 
+CROWDED_TWO_PCT = 0.03
+MOST_NON_SHOOTERS = 2
+FEWEST_CREATED = 0.12
+NO_CREATOR = 1.4
 RIM_PCT_PER_BLOCK, MID_RANGE_PCT_PER_BLOCK = 1.3, 0.6
 MAX_SHOT_QUALITY = 0.45
 FAST_BREAK_RIM_BOOST = 1.5
@@ -47,13 +52,16 @@ class Matchup:
         def compare(players, rate):
             return sum(getattr(player, rate) for player in players) / (5 * getattr(average, rate))
 
-        self.shot_quality = sum(p.shot_quality_off for p in offense) - sum(p.shot_quality_def for p in defense) + home_edge
+        self.shot_quality = (sum(p.shot_quality_off for p in offense) - sum(p.shot_quality_def for p in defense)
+                             + home_edge + get_creation_change(offense))
 
         steals = compare(defense, "steals") ** STEALS_POWER
         charges = 0.8 + 0.2 * compare(defense, "offensive_fouls_drawn")
         fouls = compare(defense, "shooting_fouls") ** FOULS_POWER
         blocks = compare(defense, "blocks")
         extra_blocks = sum(p.blocks for p in defense) - 5 * average.blocks
+
+        spacing = get_spacing_change(5 * average.spacing - sum(p.spacing for p in offense))
 
         total_usage = sum(p.usage for p in offense)
         self.ball_users = [BallUser(
@@ -63,7 +71,7 @@ class Matchup:
             fouled_on_two=clamp(p.fouled_on_two * fouls, 0.002, 0.4),
             fouled_on_three=clamp(p.fouled_on_three * fouls, 0.0002, 0.1),
             shot_shares=(p.rim_share, p.mid_range_share, p.three_share),
-            make_pcts=(p.rim_pct - RIM_PCT_PER_BLOCK * extra_blocks, p.mid_range_pct - MID_RANGE_PCT_PER_BLOCK * extra_blocks, p.three_pct),
+            make_pcts=(p.rim_pct + spacing - RIM_PCT_PER_BLOCK * extra_blocks, p.mid_range_pct + spacing - MID_RANGE_PCT_PER_BLOCK * extra_blocks, p.three_pct),
             and_one=p.and_one * fouls,
             free_throw_pct=p.free_throw_pct,
             assisted_on_two=p.assisted_on_two,
@@ -100,6 +108,15 @@ class Matchup:
 
 def clamp(value: float, low: float, high: float) -> float:
     return low if value < low else high if value > high else value
+
+
+def get_creation_change(offense: list[PlayerCard]) -> float:
+    missing = max(0.0, FEWEST_CREATED - max(player.creation for player in offense))
+    return -NO_CREATOR * missing
+
+
+def get_spacing_change(non_shooters: float) -> float:
+    return -SPACING_TWO_PCT * non_shooters - CROWDED_TWO_PCT * max(0.0, non_shooters - MOST_NON_SHOOTERS)
 
 
 def scale_odds(pct: float, factor: float) -> float:

@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, url_for
@@ -13,6 +15,7 @@ from hoops_season.season_store import DayAlreadyPlayedError, SeasonStore
 from hoops_season.sim_service import SimService
 from hoops_season.standings import CONFERENCES
 from hoops_season.statistics import LEADER_CATEGORIES
+from hoops_sim.league_data import IMPACT_FILES
 
 from .access import Access, commissioner_only, refuse_other_sites
 from .daily_update import DailyUpdate
@@ -51,16 +54,19 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         folder.load_updates(with_stats=False)
         seasons.load_data()
 
-    def update_epm() -> str:
+    def get_impact_dates() -> dict[str, str]:
+        return {"EPM": seasons.data.epm_date} | {name: table.date for name, table in seasons.data.impact_tables.items()}
+
+    def update_impact(name: str, download: Callable[[], bool]) -> str:
         try:
             folder.load_updates(with_stats=False)
-            if not folder.download_epm():
-                return "EPM is already up to date."
+            if not download():
+                return f"{name} is already up to date."
             reload_league_file()
-            return f"EPM updated to {format_long_date(seasons.data.epm_date)}."
+            return f"{name} updated to {format_long_date(get_impact_dates()[name])}."
         except Exception as error:
-            app.logger.exception("EPM failed")
-            return f"EPM couldn't be updated, so the last numbers stay in use ({error})."
+            app.logger.exception("%s failed", name)
+            return f"{name} couldn't be updated, so the last numbers stay in use ({error})."
 
     def update_stats() -> str:
         try:
@@ -73,7 +79,10 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
             return f"Player stats couldn't be updated, so the last ones stay in use ({error})."
 
     def update_everything() -> str:
-        report = f"{format_long_date(date.today().isoformat())}: {update_epm()} {update_stats()}"
+        results = [update_impact("EPM", folder.download_epm)]
+        results += [update_impact(name, partial(folder.download_impact, name)) for name in IMPACT_FILES]
+        results.append(update_stats())
+        report = f"{format_long_date(date.today().isoformat())}: {' '.join(results)}"
         store.save_file(LAST_UPDATE, report.encode())
         return report
 
@@ -91,7 +100,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     @app.context_processor
     def add_shared_values() -> dict:
         return {"teams": seasons.data.teams, "is_commissioner": access.is_commissioner, "league_season": seasons.data.season,
-                "epm_date": seasons.data.epm_date, "Stage": Stage, "stage_names": STAGE_NAMES}
+                "impact_dates": get_impact_dates(), "Stage": Stage, "stage_names": STAGE_NAMES}
 
     @app.get("/")
     @app.get("/day/<day>")

@@ -9,9 +9,8 @@ from .team import Team
 BENCH_MIN, BENCH_MAX = 3, 7
 START_RULES = ((1, 1), (2, 3), (3, 5))
 
-STARTER_MINUTES, STARTER_STAMINA = 36.18, 1.157
-BENCH_MINUTES, BENCH_STAMINA = (17.24, 15.86, 13.10, 9.40, 7.06, 5.38, 5.15), 0.766
-SAME_POSITION_AHEAD = -1.748
+STARTER_MINUTES = 36.8
+BENCH_MINUTES = (16, 14, 12, 7, 4, 2, 1)
 
 
 @dataclass
@@ -109,15 +108,8 @@ def get_best_legal_five(slots: list, active: list[dict]) -> list[int]:
     raise ValueError("fewer than five active players")
 
 
-def get_minutes(lineup: Lineup, stamina: dict[int, int], positions: dict[int, str]) -> dict[int, float]:
-    minutes = {player_id: STARTER_MINUTES + STARTER_STAMINA * ((stamina[player_id] or 85) - 85) / 10 for player_id in lineup.starters}
-    bench_positions = [positions[player_id] for player_id in lineup.bench]
-    for spot, player_id in enumerate(lineup.bench):
-        ahead = bench_positions[:spot].count(bench_positions[spot])
-        planned = BENCH_MINUTES[spot] + BENCH_STAMINA * ((stamina[player_id] or 80) - 80) / 10 + SAME_POSITION_AHEAD * ahead
-        minutes[player_id] = max(0.0, planned)
-    total = sum(minutes.values())
-    return {player_id: planned * 240 / total for player_id, planned in minutes.items()}
+def get_minutes(lineup: Lineup) -> dict[int, float]:
+    return dict.fromkeys(lineup.starters, STARTER_MINUTES) | dict(zip(lineup.bench, BENCH_MINUTES))
 
 
 def get_league_lineups(league: League) -> dict[int, Lineup]:
@@ -132,7 +124,7 @@ def get_team_lineup(league: League, team_name: str, submitted: list[dict], roste
     injured = {name for name, on_ir in roster.items() if on_ir}
     healthy = [name for name in roster if name not in injured]
 
-    active, positions = [], {}
+    active = []
     for name in healthy:
         if name not in player_ids:
             continue
@@ -140,12 +132,10 @@ def get_team_lineup(league: League, team_name: str, submitted: list[dict], roste
         listed = listed_positions.get(name, ("", ""))
         allowed = {player["position"], player["sheet_position"], player["sheet_position2"], *listed} & set(POSITIONS)
         active.append({"id": player["player_id"], "name": player["name"], "overall": player["overall"] or 0, "allowed": allowed or {"SF"}})
-        positions[player["player_id"]] = listed[0] or player["sheet_position"]
 
     lineup = fix_lineup(submitted, active, injured)
     lineup.changes += [f"No player data for {name}: left out" for name in healthy if name not in player_ids]
-    stamina = {player_id: league.players[player_id]["stamina"] for player_id in lineup.starters + lineup.bench}
-    minutes = get_minutes(lineup, stamina, positions)
+    minutes = get_minutes(lineup)
     lineup.team = Team(team_name, [league.cards[player_id] for player_id in minutes], list(minutes.values()),
                        [league.cards[player_id] for player_id in lineup.starters])
     return lineup

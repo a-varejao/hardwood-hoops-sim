@@ -13,5 +13,5 @@ class Team:
         self.starters = [self.players.index(player) for player in starters] if starters else self.closers
 
     @property
-    def epm(self) -> float:
-        return sum(minutes / 48 * player.epm for minutes, player in zip(self.minutes, self.players))
+    def impact(self) -> float:
+        return sum(minutes / 48 * player.impact for minutes, player in zip(self.minutes, self.players))

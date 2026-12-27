@@ -2,7 +2,7 @@ from functools import cached_property
 
 from hoops_sim.league_data import LeagueData
 
-from .enums import Stage
+from .enums import Source, Stage
 from .league_games import PlayedDay, PlayedGame, ScheduledGame
 from .playoffs import Playoffs
 from .standings import Standings
@@ -29,6 +29,9 @@ class Season:
     @property
     def last_date(self) -> str | None:
         return max(self.days, default=None)
+
+    def get_simmed_dates(self) -> list[str]:
+        return sorted(date for date, day in self.days.items() if day.source == Source.SIM)
 
     @cached_property
     def next_games(self) -> list[ScheduledGame]:
