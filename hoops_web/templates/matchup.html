@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import box_score, score_board, copy_text %}
+{% from "parts.html" import box_score, score_board, copy_text, play_by_play %}
 {% block title %}Any matchup{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Any matchup</h1><p>Plays one game with today's lineups. It never counts, and every press is a new game.</p></div></div>
@@ -16,5 +16,6 @@
 {{ score_board(game, teams) }}
 {{ box_score(game, game.away_team_id, teams) }}
 {{ box_score(game, game.home_team_id, teams) }}
+<details class="all-plays"><summary>Play-by-play</summary>{{ play_by_play(game, stories, teams) }}</details>
 {% endif %}
 {% endblock %}

@@ -6,6 +6,7 @@ from .league_data import LeagueData
 from .pbp_stats import PbpStatsService
 from .player_card import NBA_NAMES, PlayerCard, normalize_name
 from .possession_model import PossessionModel
+from .rating import Rating
 from .team import Team
 
 POSITION_GROUPS = {"PG": "G", "SG": "G", "SF": "W", "PF": "B", "C": "B"}
@@ -13,7 +14,7 @@ NO_IMPACT_PENALTY = 1.5
 
 
 class League:
-    def __init__(self, data_folder: Path, players: list[dict] | None = None):
+    def __init__(self, data_folder: Path, players: list[dict] | None = None, ratings: dict[int, Rating] | None = None):
         data = LeagueData(data_folder, players)
         self.teams, self.players, epm = data.teams, data.players, data.epm
 
@@ -37,6 +38,10 @@ class League:
         for table in data.impact_tables.values():
             metrics.append({player_id: Impact(*table.players[nba_id]) for player_id, nba_id in nba_ids.items() if nba_id in table.players})
         self._add_impact(blend_impact(metrics, {player_id: card.minutes for player_id, card in self.cards.items()}))
+        self.raw_ratings = {player_id: Rating.from_impact(Impact(card.impact_off, card.impact_def)) for player_id, card in self.cards.items()}
+        for player_id, rating in (self.raw_ratings | (ratings or {})).items():
+            if player_id in self.cards:
+                self.cards[player_id].impact_off, self.cards[player_id].impact_def = rating.to_impact()
 
         self.model = PossessionModel(stats.get_league_averages(), stats.get_average_player(list(nba_cards.values())))
         for card in self.cards.values():

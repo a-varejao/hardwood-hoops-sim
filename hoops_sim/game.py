@@ -1,6 +1,7 @@
 import math
 import random
 from bisect import bisect_left
+from typing import NamedTuple
 
 from .enums import ChanceStart, ShotType
 from .matchup import BallUser, Matchup, clamp
@@ -15,6 +16,9 @@ LEAD_DRAG = 0.0024
 OFFENSIVE_FOUL_SHARE = 0.24
 TEAM_OFFENSIVE_REBOUND, TEAM_DEFENSIVE_REBOUND = 0.21, 0.075
 
+PLAYOFF_TEMPO = 1.037
+PLAYOFF_DEFENSE = 0.026
+
 RUSHED_QUALITY = -0.35
 BUZZER_SHOT = 0.6
 SUBSTITUTION_SECONDS = 200
@@ -22,12 +26,23 @@ SUBSTITUTION_SECONDS = 200
 SHOT_NAMES = {ShotType.RIM: "shot at the rim", ShotType.MID_RANGE: "mid-range jumper", ShotType.THREE: "three"}
 
 
+class Play(NamedTuple):
+    period: int
+    clock: str
+    is_home: bool
+    text: str
+    home_pts: int
+    away_pts: int
+
+
 class Game:
-    def __init__(self, model: PossessionModel, home: Team, away: Team, seed=None, neutral: bool = False, play_by_play: bool = False):
+    def __init__(self, model: PossessionModel, home: Team, away: Team, seed=None, neutral: bool = False, play_by_play: bool = False,
+                 playoffs: bool = False):
         self.model = model
         self.home, self.away = TeamGame(home), TeamGame(away)
         self.home_edge = 0.0 if neutral else model.home_edge
         self.play_by_play = play_by_play
+        self.playoffs = playoffs
         self.plays = []
         self.matchups = {}
         self.rng = random.Random(seed)
@@ -38,7 +53,7 @@ class Game:
 
     def play(self) -> dict:
         won_tip, lost_tip = (self.home, self.away) if self.random() < 0.5 else (self.away, self.home)
-        self.tempo = TEMPO * math.exp(self.rng.gauss(0, TEMPO_SPREAD))
+        self.tempo = TEMPO * math.exp(self.rng.gauss(0, TEMPO_SPREAD)) * (PLAYOFF_TEMPO if self.playoffs else 1)
         for starts_with_ball in (won_tip, lost_tip, lost_tip, won_tip):
             self.play_period(starts_with_ball)
         while self.home.points == self.away.points:
@@ -157,7 +172,7 @@ class Game:
 
         lead = clamp(self.offense.points - self.defense.points, -25, 25)
         quality = (self.model.start_quality[start] + (FAST_BREAK_QUALITY if fast_break else 0)
-                   + (RUSHED_QUALITY if rushed else 0) - LEAD_DRAG * lead)
+                   + (RUSHED_QUALITY if rushed else 0) - (PLAYOFF_DEFENSE if self.playoffs else 0) - LEAD_DRAG * lead)
         return self.play_shot(player, user, quality, fast_break)
 
     def play_live_turnover(self, player: PlayerGame) -> ChanceStart:
@@ -177,7 +192,7 @@ class Game:
     def play_floor_foul(self) -> ChanceStart | None:
         fouler = self.call_foul(self.matchup.floor_fouls)
         if not self.defense.in_penalty:
-            self.log(f"Floor foul on {fouler.name}, {self.offense.name} ball")
+            self.log(f"Floor foul on {fouler.name}, {self.offense.name} ball", self.defense)
             return None
         player, user = self.choose_ball_user()
         self.log(f"Floor foul on {fouler.name}, bonus free throws for {player.name}")
@@ -246,10 +261,11 @@ class Game:
 
         if self.random() < TEAM_DEFENSIVE_REBOUND:
             self.defense.stats.team_defensive_rebounds += 1
+            self.log(f"Rebound, {self.defense.name} ball", self.defense)
             return ChanceStart.DEAD_BALL
         rebounder = self.pick(self.defense.lineup, self.matchup.defensive_rebounding)
         rebounder.box.drb += 1
-        self.log(f"{rebounder.name} rebounds")
+        self.log(f"Rebound by {rebounder.name}", self.defense)
         return ChanceStart.DEFENSIVE_REBOUND
 
     def check_technical_foul(self) -> None:
@@ -306,9 +322,8 @@ class Game:
 
     def log(self, text: str, team: TeamGame | None = None) -> None:
         if self.play_by_play:
-            period = f"Q{self.period}" if self.period <= 4 else f"OT{self.period - 4}"
-            clock = f"{period} {int(self.clock // 60)}:{int(self.clock % 60):02d}"
-            self.plays.append((clock, (team or self.offense).name, text, self.home.points, self.away.points))
+            clock = f"{int(self.clock // 60)}:{int(self.clock % 60):02d}"
+            self.plays.append(Play(self.period, clock, (team or self.offense) is self.home, text, self.home.points, self.away.points))
 
     def get_result(self) -> dict:
         home, away = self.home, self.away

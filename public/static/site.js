@@ -77,7 +77,36 @@ function sortTable(header) {
   body.append(...[...body.rows].sort((a, b) => compare(getValue(a), getValue(b)) * (isUp ? -1 : 1)));
 }
 
+const editor = document.getElementById("edit-rating");
+
+function openEditor({ editRating, name, offense, defense }) {
+  const fields = editor.querySelector("form").elements;
+  editor.querySelector("h2").textContent = name;
+  fields.player_id.value = editRating;
+  fields.offense.value = offense;
+  fields.defense.value = defense;
+  fields.overall.value = Number(offense) + Number(defense) - 75;
+  editor.showModal();
+}
+
+function balanceRating(field) {
+  const { overall, offense, defense } = field.form.elements;
+  const total = Number(offense.value) + Number(defense.value);
+  if (field !== overall) { overall.value = total - 75; return; }
+  const change = Number(overall.value) + 75 - total;
+  const half = Math.trunc(change / 2);
+  offense.value = Number(offense.value) + change - half;
+  defense.value = Number(defense.value) + half;
+}
+
+if (editor) {
+  editor.addEventListener("change", (event) => balanceRating(event.target));
+  editor.querySelector("[data-close]").addEventListener("click", () => editor.close());
+}
+
 document.addEventListener("click", (event) => {
+  const edit = event.target.closest("[data-edit-rating]");
+  if (edit) openEditor(edit.dataset);
   const button = event.target.closest("[data-copy-url], [data-copy-text]");
   if (button) copyPost(button);
   const sim = event.target.closest("[data-sim]");

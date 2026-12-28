@@ -1,15 +1,17 @@
 from pathlib import Path
 
+from hoops_sim.game import Play
 from hoops_sim.league_data import LeagueData
 
 from .enums import Source
-from .league_games import PlayedDay
+from .league_games import PlayedDay, PlayedGame
 from .season import Season
 from .season_store import DayAlreadyPlayedError, SeasonStore
 from .sim_service import SimService
 
 CURRENT_SEASON = "official"
 SEED = "seed-official"
+SIMS_EVERY_GAME = "sims-every-game.txt"
 
 
 class SeasonOverError(Exception):
@@ -26,7 +28,18 @@ class SeasonService:
         self.sim.forget()
         self._add_nba_live_days()
 
+    @property
+    def sims_every_game(self) -> bool:
+        return self.store.get_text(SIMS_EVERY_GAME) == "yes"
+
+    def restart(self, sims_every_game: bool) -> None:
+        self.store.save_file(SIMS_EVERY_GAME, b"yes" if sims_every_game else b"no")
+        self.store.delete_days(CURRENT_SEASON, "")
+        self._add_nba_live_days()
+
     def _add_nba_live_days(self) -> None:
+        if self.sims_every_game:
+            return
         last_date = self.get_season().last_date or ""
         try:
             self.store.add_days(CURRENT_SEASON, [PlayedDay.from_json(day) for day in self.data.nba_live_days if day["date"] > last_date])
@@ -39,6 +52,9 @@ class SeasonService:
 
     def put_away_season(self) -> None:
         self.store.archive_season(CURRENT_SEASON, self.data.season)
+
+    def get_plays(self, game: PlayedGame) -> list[Play]:
+        return self.store.get_plays(CURRENT_SEASON, game.date, game.key)
 
     def get_season(self) -> Season:
         return Season(self.data, self.store.get_days(CURRENT_SEASON))

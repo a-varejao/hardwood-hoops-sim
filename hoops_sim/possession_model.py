@@ -1,9 +1,9 @@
 import math
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
 
 from .enums import ChanceStart, ShotType
 from .league_averages import LeagueAverages
-from .matchup import BallUser, Matchup
+from .matchup import OWN_SHOT_SHARE, BallUser, Matchup
 from .player_card import PlayerCard
 
 SHOT_CLOCK, SECOND_CHANCE_SHOT_CLOCK = 24.0, 14.0
@@ -46,6 +46,10 @@ class PossessionModel:
         self._fit_start_quality()
         self.average_points = self.get_points_per_possession(self.average_lineup, self.average_lineup)[0]
         self.home_edge = self._fit_home_edge()
+        self.fitted_cards = {}
+
+    def is_made_from(self, league: LeagueAverages, average_player: PlayerCard) -> bool:
+        return (self.league, self.average_player) == (league, average_player)
 
     def _get_time_table(self, start: ChanceStart) -> list[float]:
         league = self.league
@@ -84,11 +88,20 @@ class PossessionModel:
         return edge
 
     def fit_shot_quality(self, card: PlayerCard) -> None:
-        lineup = [card] + [self.average_player] * 4
         card.shot_quality_off = card.shot_quality_def = 0.0
+        unfitted = astuple(card)
+        if unfitted not in self.fitted_cards:
+            self._fit_shot_quality(card)
+            self.fitted_cards[unfitted] = card.shot_quality_off, card.shot_quality_def
+        card.shot_quality_off, card.shot_quality_def = self.fitted_cards[unfitted]
+
+    def _fit_shot_quality(self, card: PlayerCard) -> None:
+        lineup = [card] + [self.average_player] * 4
+        own_shots = card.usage / (card.usage + 4 * self.average_player.usage)
+        helped = 1 - (1 - OWN_SHOT_SHARE) * own_shots
         for _ in range(5):
             scored, allowed = self.get_points_per_possession(lineup, self.average_lineup)
-            card.shot_quality_off += (CLOSE_GAME_BOOST * card.impact_off / 100 - (scored - self.average_points)) / self.league.shots
+            card.shot_quality_off += (CLOSE_GAME_BOOST * card.impact_off / 100 - (scored - self.average_points)) / (helped * self.league.shots)
             card.shot_quality_def += (CLOSE_GAME_BOOST * card.impact_def / 100 - (self.average_points - allowed)) / self.league.shots
 
     def get_points_per_possession(self, home: list[PlayerCard], away: list[PlayerCard], home_edge: float = 0.0) -> tuple[float, float]:

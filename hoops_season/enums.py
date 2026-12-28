@@ -9,6 +9,10 @@ class Stage(IntEnum):
     CONFERENCE_FINALS = 4
     FINALS = 5
 
+    @property
+    def is_playoffs(self) -> bool:
+        return self >= Stage.FIRST_ROUND
+
 
 class Source(StrEnum):
     SIM = "sim"

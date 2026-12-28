@@ -10,6 +10,9 @@ OFFENSIVE_REBOUNDING_POWER = 1.10
 DEFENSIVE_REBOUNDING_POWER = 0.70
 SPACING_TWO_PCT = 0.015
 
+OWN_SHOT_SHARE = 0.25
+PASSING_POWER = 2.0
+
 CROWDED_TWO_PCT = 0.03
 MOST_NON_SHOOTERS = 2
 FEWEST_CREATED = 0.12
@@ -33,6 +36,7 @@ class BallUser(NamedTuple):
     dead_turnover: float
     fouled_on_two: float
     fouled_on_three: float
+    shot_quality: float
     shot_shares: tuple
     make_pcts: tuple
     and_one: float
@@ -52,8 +56,9 @@ class Matchup:
         def compare(players, rate):
             return sum(getattr(player, rate) for player in players) / (5 * getattr(average, rate))
 
-        self.shot_quality = (sum(p.shot_quality_off for p in offense) - sum(p.shot_quality_def for p in defense)
-                             + home_edge + get_creation_change(offense))
+        team_quality = sum(p.shot_quality_off for p in offense)
+        shot_quality = home_edge - sum(p.shot_quality_def for p in defense) + get_creation_change(offense)
+        passing = sum(p.assists for p in offense)
 
         steals = compare(defense, "steals") ** STEALS_POWER
         charges = 0.8 + 0.2 * compare(defense, "offensive_fouls_drawn")
@@ -64,18 +69,22 @@ class Matchup:
         spacing = get_spacing_change(5 * average.spacing - sum(p.spacing for p in offense))
 
         total_usage = sum(p.usage for p in offense)
-        self.ball_users = [BallUser(
-            usage_share=p.usage / total_usage,
-            live_turnover=clamp(p.turnovers * p.live_ball_share * steals, 0.005, 0.4),
-            dead_turnover=clamp(p.turnovers * (1 - p.live_ball_share) * charges, 0.005, 0.3),
-            fouled_on_two=clamp(p.fouled_on_two * fouls, 0.002, 0.4),
-            fouled_on_three=clamp(p.fouled_on_three * fouls, 0.0002, 0.1),
-            shot_shares=(p.rim_share, p.mid_range_share, p.three_share),
-            make_pcts=(p.rim_pct + spacing - RIM_PCT_PER_BLOCK * extra_blocks, p.mid_range_pct + spacing - MID_RANGE_PCT_PER_BLOCK * extra_blocks, p.three_pct),
-            and_one=p.and_one * fouls,
-            free_throw_pct=p.free_throw_pct,
-            assisted_on_two=p.assisted_on_two,
-            assisted_on_three=p.assisted_on_three) for p in offense]
+        self.ball_users = []
+        for p in offense:
+            helped = ((passing - p.assists) / (4 * average.assists)) ** PASSING_POWER
+            self.ball_users.append(BallUser(
+                usage_share=p.usage / total_usage,
+                live_turnover=clamp(p.turnovers * p.live_ball_share * steals, 0.005, 0.4),
+                dead_turnover=clamp(p.turnovers * (1 - p.live_ball_share) * charges, 0.005, 0.3),
+                fouled_on_two=clamp(p.fouled_on_two * fouls, 0.002, 0.4),
+                fouled_on_three=clamp(p.fouled_on_three * fouls, 0.0002, 0.1),
+                shot_quality=shot_quality + team_quality - (1 - OWN_SHOT_SHARE) * p.shot_quality_off,
+                shot_shares=(p.rim_share, p.mid_range_share, p.three_share),
+                make_pcts=(p.rim_pct + spacing - RIM_PCT_PER_BLOCK * extra_blocks, p.mid_range_pct + spacing - MID_RANGE_PCT_PER_BLOCK * extra_blocks, p.three_pct),
+                and_one=p.and_one * fouls,
+                free_throw_pct=p.free_throw_pct,
+                assisted_on_two=scale_odds(p.assisted_on_two, helped),
+                assisted_on_three=scale_odds(p.assisted_on_three, helped)))
         self.usage_cutoffs = list(accumulate(user.usage_share for user in self.ball_users))
 
         rebounding = (compare(offense, "offensive_rebounding") ** OFFENSIVE_REBOUNDING_POWER
@@ -100,7 +109,7 @@ class Matchup:
             total = rim + mid_range + three
             rim, mid_range, three = rim / total, mid_range / total, three / total
         rim_pct, mid_range_pct, three_pct = user.make_pcts
-        quality = clamp(extra_quality + self.shot_quality, -MAX_SHOT_QUALITY, MAX_SHOT_QUALITY)
+        quality = clamp(extra_quality + user.shot_quality, -MAX_SHOT_QUALITY, MAX_SHOT_QUALITY)
         return (ShotOption(ShotType.RIM, rim, clamp(rim_pct + quality / 2, 0.05, 0.95)),
                 ShotOption(ShotType.MID_RANGE, mid_range, clamp(mid_range_pct + quality / 2, 0.05, 0.9)),
                 ShotOption(ShotType.THREE, three, clamp(three_pct + quality / 3, 0.03, 0.8)))
@@ -120,5 +129,4 @@ def get_spacing_change(non_shooters: float) -> float:
 
 
 def scale_odds(pct: float, factor: float) -> float:
-    odds = pct / (1 - pct) * factor
-    return odds / (1 + odds)
+    return pct * factor / (1 - pct + pct * factor)

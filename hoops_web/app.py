@@ -5,9 +5,11 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, url_for
 
+from hoops_season.commentary import Commentary, PeriodStory
 from hoops_season.enums import Source, Stage
 from hoops_season.forum_posts import ForumPosts, format_pct, get_thread_title
 from hoops_season.league_games import PlayedGame, ScheduledGame
+from hoops_season.rating_service import HIGHEST_RATING, LOWEST_RATING, MOST_POINTS_APART, RatedPlayer, RatingService
 from hoops_season.schedule_reader import read_schedule
 from hoops_season.season import Season
 from hoops_season.season_service import SeasonOverError, SeasonService
@@ -15,6 +17,7 @@ from hoops_season.season_store import DayAlreadyPlayedError, SeasonStore
 from hoops_season.sim_service import SimService
 from hoops_season.standings import CONFERENCES
 from hoops_season.statistics import LEADER_CATEGORIES
+from hoops_sim.game import Play
 from hoops_sim.league_data import IMPACT_FILES
 
 from .access import Access, commissioner_only, refuse_other_sites
@@ -27,6 +30,8 @@ DAY_POSTS = {"results": ("Results", ForumPosts.get_results), "standings": ("Stan
 STAGE_NAMES = {Stage.REGULAR: "Regular season", Stage.PLAY_IN: "Play-In", Stage.FIRST_ROUND: "First Round", Stage.SECOND_ROUND: "Second Round",
                Stage.CONFERENCE_FINALS: "Conference Finals", Stage.FINALS: "Finals"}
 
+RESTARTS = {"without-nba-live": True, "with-nba-live": False}
+
 
 def create_app(database: str, bundled_data: Path, google_client_id: str | None = None, admin_emails: str | None = None,
                updates_daily: bool = False) -> Flask:
@@ -34,7 +39,8 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     store = SeasonStore(database)
     folder = DataFolder(bundled_data, store)
     folder.load_updates(with_stats=False)
-    sim = SimService(folder.path)
+    ratings = RatingService(store)
+    sim = SimService(folder.path, ratings)
     seasons = SeasonService(store, sim, folder.path)
     access = app.extensions["access"] = Access(google_client_id, admin_emails, store.get_secret("cookie-secret"), is_hosted=store.is_postgres)
     app.secret_key = access.secret_key
@@ -42,6 +48,10 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
                       MAX_CONTENT_LENGTH=4_400_000)
     app.jinja_env.filters.update(title_date=get_thread_title, long_date=format_long_date, pct=format_pct)
     app.before_request(refuse_other_sites)
+
+    def tell_game(game: PlayedGame, plays: list[Play]) -> list[PeriodStory]:
+        home, away = (seasons.data.teams[team_id]["name"] for team_id in (game.home_team_id, game.away_team_id))
+        return Commentary(home, away, plays).tell()
 
     def get_posts(season: Season) -> ForumPosts:
         return ForumPosts(season, seasons.data.players)
@@ -78,10 +88,19 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
             app.logger.exception("Player stats failed")
             return f"Player stats couldn't be updated, so the last ones stay in use ({error})."
 
+    def update_raw_ratings() -> str:
+        try:
+            sim.forget()
+            sim.get_lineups()
+            return "Raw ratings updated."
+        except Exception as error:
+            app.logger.exception("Raw ratings failed")
+            return f"Raw ratings couldn't be updated, so the last ones stay ({error})."
+
     def update_everything() -> str:
         results = [update_impact("EPM", folder.download_epm)]
         results += [update_impact(name, partial(folder.download_impact, name)) for name in IMPACT_FILES]
-        results.append(update_stats())
+        results += [update_stats(), update_raw_ratings()]
         report = f"{format_long_date(date.today().isoformat())}: {' '.join(results)}"
         store.save_file(LAST_UPDATE, report.encode())
         return report
@@ -120,7 +139,9 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     @app.get("/game/<day>/<key>")
     def show_game(day: str, key: str):
         season = seasons.get_season()
-        return render_template("game.html", season=season, game=find_game(season, day, key), day=day)
+        game = find_game(season, day, key)
+        plays = seasons.get_plays(game)
+        return render_template("game.html", season=season, game=game, day=day, plays=plays, stories=tell_game(game, plays), view=request.args.get("view"))
 
     @app.get("/standings")
     def show_standings():
@@ -157,6 +178,38 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         lineups = sim.get_lineups()
         return render_template("lineups.html", lineups=lineups, players=sim.league.players)
 
+    def get_rated_players() -> list[RatedPlayer]:
+        if not ratings.get_players():
+            update_data()
+            sim.get_lineups()
+        return ratings.get_players()
+
+    def render_players(players: list[RatedPlayer]) -> str:
+        return render_template("players.html", players=players, most_points_apart=MOST_POINTS_APART, lowest=LOWEST_RATING, highest=HIGHEST_RATING)
+
+    @app.get("/players")
+    def show_players():
+        return render_players(get_rated_players())
+
+    @app.get("/stock-watch")
+    def show_stock_watch():
+        moved = [player for player in get_rated_players() if player.is_out_of_range]
+        return render_players(sorted(moved, key=lambda player: -abs(player.change)))
+
+    @app.post("/players")
+    @commissioner_only
+    def change_rating():
+        player_id = request.form.get("player_id", type=int)
+        before = next((player for player in ratings.get_players() if player.player_id == player_id), None) or abort(404)
+        try:
+            ratings.change(player_id, int(request.form["offense"]), int(request.form["defense"]))
+        except ValueError as error:
+            flash(f"{before.name} wasn't changed: {error}.")
+        else:
+            sim.forget()
+            flash(f"{before.name} went from {before.rating.overall} to {ratings.get_ratings()[player_id].overall} OVR.")
+        return redirect(url_for("show_players", _anchor=f"player-{player_id}"))
+
     @app.route("/matchup", methods=["GET", "POST"])
     def show_matchup():
         away, home = (request.values.get(side, type=int) for side in ("away", "home"))
@@ -168,7 +221,8 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
                 update_data()
                 game = sim.play(ScheduledGame(date.today().isoformat(), home, away, key="matchup"))
                 post = get_posts(seasons.get_season()).get_game(game)
-        return render_template("matchup.html", away=away, home=home, game=game, post=post)
+        stories = tell_game(game, game.plays) if game else []
+        return render_template("matchup.html", away=away, home=home, game=game, post=post, stories=stories)
 
     @app.get("/post/<kind>/<day>")
     def get_day_post(kind: str, day: str):
@@ -214,13 +268,18 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     @app.post("/undo")
     @commissioner_only
     def undo():
-        seasons.undo_from(request.form["date"])
+        choice = request.form["date"]
+        if choice in RESTARTS:
+            seasons.restart(sims_every_game=RESTARTS[choice])
+        else:
+            seasons.undo_from(choice)
         return redirect(url_for("show_day"))
 
     @app.get("/commissioner")
     def commissioner():
         return render_template("commissioner.html", season=seasons.get_season(), google_client_id=google_client_id, is_open=access.is_open,
-                               last_update=store.get_text(LAST_UPDATE), can_start_new_season=access.is_commissioner and seasons.can_start_new_season())
+                               last_update=store.get_text(LAST_UPDATE), can_start_new_season=access.is_commissioner and seasons.can_start_new_season(),
+                               has_nba_live_days=bool(seasons.data.nba_live_days), sims_every_game=seasons.sims_every_game)
 
     @app.post("/sign-in")
     def sign_in():

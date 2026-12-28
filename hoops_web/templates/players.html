@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link %}
+{% set is_watch = request.endpoint == "show_stock_watch" %}
+{% block title %}{{ "Stock Watch" if is_watch else "Players" }}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  {% if is_watch %}
+  <h1>Stock Watch</h1><p>Players whose RawOVR is more than {{ most_points_apart }} points away from their OVR.</p>
+  {% else %}
+  <h1>Players</h1><p>The sim uses OVR, OFF and DEF, which only change by league vote. The raw ratings follow real NBA data and update daily. 75 is an average NBA player.</p>
+  {% endif %}
+</div></div>
+{% if players %}
+<section class="card">
+  <input type="search" placeholder="Find a player or team" aria-label="Find a player or team" data-filter="#players">
+  <div class="scroll"><table class="stats sortable ratings" id="players">
+    <thead><tr><th>Player</th><th>Team</th><th>Pos</th><th>OVR</th><th>RawOVR</th>{% if is_watch %}<th>Change</th>{% endif %}<th>OFF</th><th>RawOFF</th><th>DEF</th><th>RawDEF</th>{% if is_commissioner %}<td></td>{% endif %}</tr></thead>
+    <tbody>
+    {% for player in players %}
+    {% set offense, defense = player.rating.shown %}
+    {% set raw_offense, raw_defense = player.raw.shown %}
+    <tr id="player-{{ player.player_id }}"><th>{{ player.name }}</th><td class="left">{% if player.team_id is not none %}{{ team_link(teams[player.team_id], short=True) }}{% endif %}</td><td>{{ player.position or "" }}</td>
+      <td><b>{{ player.rating.overall }}</b></td><td {% if player.is_out_of_range %}class="{{ 'rising' if player.change > 0 else 'falling' }}"{% endif %}>{{ player.raw.overall }}</td>
+      {% if is_watch %}<td class="{{ 'rising' if player.change > 0 else 'falling' }}">{{ "%+d" | format(player.change) }}</td>{% endif %}
+      <td>{{ offense }}</td><td class="raw">{{ raw_offense }}</td><td>{{ defense }}</td><td class="raw">{{ raw_defense }}</td>
+      {% if is_commissioner %}<td><button type="button" class="quiet" data-edit-rating="{{ player.player_id }}" data-name="{{ player.name }}" data-offense="{{ offense }}" data-defense="{{ defense }}">Edit</button></td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% else %}
+<p class="notice">Nobody is out of range right now.</p>
+{% endif %}
+{% if is_commissioner %}
+<dialog id="edit-rating">
+  <form method="post" action="{{ url_for('change_rating') }}">
+    <h2></h2>
+    <input type="hidden" name="player_id">
+    <div class="row">
+      <label>OVR <input type="number" name="overall" required></label>
+      {% for side, label in (("offense", "OFF"), ("defense", "DEF")) %}<label>{{ label }} <input type="number" name="{{ side }}" min="{{ lowest }}" max="{{ highest }}" required></label>{% endfor %}
+    </div>
+    <p class="muted">Changing OVR splits the difference between OFF and DEF. Applies to every game simmed from now on.</p>
+    <div class="row"><button class="main">Save</button><button type="button" data-close>Cancel</button></div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}

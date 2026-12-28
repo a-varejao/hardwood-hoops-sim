@@ -16,6 +16,8 @@
       {{ nav_link("Standings", "show_standings") }}
       {{ nav_link("Stats", "show_stats") }}
       {{ nav_link("Playoffs", "show_playoffs") }}
+      {{ nav_link("Players", "show_players") }}
+      {{ nav_link("Stock Watch", "show_stock_watch") }}
       {{ nav_link("Any matchup", "show_matchup") }}
       {{ nav_link("Lineups", "show_lineups") }}
       {{ nav_link("Commissioner", "commissioner") }}
@@ -25,7 +27,7 @@
     {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
-  <footer>Player impact is based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ impact_dates.EPM | long_date }}){% if impact_dates.DARKO %}, <a href="https://www.darko.app">DARKO</a> ({{ impact_dates.DARKO | long_date }}){% endif %}{% if impact_dates.LEBRON %}, LEBRON by <a href="https://www.bball-index.com">BBall Index</a> ({{ impact_dates.LEBRON | long_date }}){% endif %}. Player stats from <a href="https://www.pbpstats.com">pbpstats</a>.</footer>
+  <footer>Raw ratings are based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ impact_dates.EPM | long_date }}){% if impact_dates.DARKO %}, <a href="https://www.darko.app">DARKO</a> ({{ impact_dates.DARKO | long_date }}){% endif %}{% if impact_dates.LEBRON %}, LEBRON by <a href="https://www.bball-index.com">BBall Index</a> ({{ impact_dates.LEBRON | long_date }}){% endif %}. Player stats from <a href="https://www.pbpstats.com">pbpstats</a>.</footer>
   <div id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

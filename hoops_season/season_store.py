@@ -5,6 +5,8 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hoops_sim.game import Play
+
 from .league_games import PlayedDay
 
 
@@ -13,15 +15,23 @@ class DayAlreadyPlayedError(Exception):
 
 
 class SeasonStore:
-    TABLES = ("CREATE TABLE IF NOT EXISTS days (season TEXT, date TEXT, saved_at TEXT, data {blob}, PRIMARY KEY (season, date))",
+    TABLES = ("CREATE TABLE IF NOT EXISTS days (season TEXT, date TEXT, saved_at TEXT, data {blob}, plays {blob}, PRIMARY KEY (season, date))",
               "CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, saved_at TEXT, data {blob})")
 
     def __init__(self, database: str):
         self.database = database
         self.is_postgres = database.startswith(("postgres://", "postgresql://"))
         self.loaded_days = {}
+        blob = "BYTEA" if self.is_postgres else "BLOB"
         for table in self.TABLES:
-            self._execute(table.format(blob="BYTEA" if self.is_postgres else "BLOB"))
+            self._execute(table.format(blob=blob))
+        if not self._has_plays():
+            self._execute(f"ALTER TABLE days ADD COLUMN plays {blob}")
+
+    def _has_plays(self) -> bool:
+        columns = "information_schema.columns WHERE table_schema = current_schema() AND table_name = 'days'" if self.is_postgres else "pragma_table_info('days')"
+        name = "column_name" if self.is_postgres else "name"
+        return ("plays",) in self._execute(f"SELECT {name} FROM {columns}")
 
     def _connect(self):
         if self.is_postgres:
@@ -56,7 +66,12 @@ class SeasonStore:
         return [self.loaded_days[season, date][1] for date in saved]
 
     def add_days(self, season: str, days: list[PlayedDay]) -> None:
-        self._execute("INSERT INTO days VALUES (?, ?, ?, ?)", [(season, day.date, get_time(), pack(day.to_json())) for day in days])
+        self._execute("INSERT INTO days (season, date, saved_at, data, plays) VALUES (?, ?, ?, ?, ?)",
+                      [(season, day.date, get_time(), pack(day.to_json()), pack(day.get_plays())) for day in days])
+
+    def get_plays(self, season: str, date: str, key: str) -> list[Play]:
+        rows = self._execute("SELECT plays FROM days WHERE season = ? AND date = ? AND plays IS NOT NULL", [(season, date)])
+        return [Play(*play) for play in unpack(rows[0][0]).get(key, [])] if rows else []
 
     def archive_season(self, season: str, archive: str) -> None:
         self._execute("UPDATE days SET season = ? WHERE season = ?", [(archive, season)])
@@ -89,8 +104,8 @@ def get_time() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
-def pack(day: dict) -> bytes:
-    return gzip.compress(json.dumps(day, ensure_ascii=False, separators=(",", ":")).encode())
+def pack(content: dict) -> bytes:
+    return gzip.compress(json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode())
 
 
 def unpack(data: bytes) -> dict:

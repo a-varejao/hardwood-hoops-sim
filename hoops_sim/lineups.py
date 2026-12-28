@@ -19,6 +19,7 @@ class Lineup:
     bench: list[int]
     changes: list[str] = field(default_factory=list)
     team: Team | None = None
+    roster: list[int] = field(default_factory=list)
 
     def get_planned_minutes(self) -> list[tuple[PlayerCard, float]]:
         return list(zip(self.team.players, self.team.minutes))
@@ -135,6 +136,7 @@ def get_team_lineup(league: League, team_name: str, submitted: list[dict], roste
 
     lineup = fix_lineup(submitted, active, injured)
     lineup.changes += [f"No player data for {name}: left out" for name in healthy if name not in player_ids]
+    lineup.roster = [player_ids[name] for name in roster if name in player_ids]
     minutes = get_minutes(lineup)
     lineup.team = Team(team_name, [league.cards[player_id] for player_id in minutes], list(minutes.values()),
                        [league.cards[player_id] for player_id in lineup.starters])

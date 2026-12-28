@@ -72,3 +72,22 @@
 </div>
 {% endif %}
 {% endmacro %}
+
+{% macro play_by_play(game, stories, teams) %}
+{% for story in stories %}
+<section class="card">
+  <h2>{{ "Quarter " ~ story.number if story.number <= 4 else "Overtime " ~ (story.number - 4 if story.number > 5 else "") }}</h2>
+  <table class="plays">
+    <thead><tr><th>Time</th><th>Team</th><th>Play</th><th>{{ teams[game.away_team_id].abbrev }}–{{ teams[game.home_team_id].abbrev }}</th></tr></thead>
+    <tbody>
+      {% for line in story.lines %}
+      {% set play = line.play %}
+      {% set team = teams[game.home_team_id if play.is_home else game.away_team_id] %}
+      <tr {% if line.scored %}class="scored"{% endif %}><td>{{ play.clock }}</td><td><img src="{{ team.small_logo }}" alt="{{ team.abbrev }}" title="{{ team.name }}" width="22" height="22" loading="lazy"></td><td>{{ line.text }}{% if line.notes %} <span class="note">{{ line.notes | join(" ") }}</span>{% endif %}</td><td>{{ play.away_pts ~ "–" ~ play.home_pts if line.scored }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="recap">{{ story.recap }}</p>
+</section>
+{% endfor %}
+{% endmacro %}

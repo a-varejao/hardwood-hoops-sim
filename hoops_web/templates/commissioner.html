@@ -20,11 +20,12 @@
   <div class="row"><a class="button main" href="{{ url_for('show_day') }}">Open</a></div>
 </section>
 {% set simmed_dates = season.get_simmed_dates() %}
-{% if simmed_dates %}
+{% if simmed_dates or has_nba_live_days %}
 <section class="card"><h2>Undo simmed days</h2>
-  <p>Removes the day you pick and every simmed day after it, playoffs included. Days played in NBA Live stay.</p>
-  <form class="row" method="post" action="{{ url_for('undo') }}" data-confirm-form="Remove that day and every simmed day after it? This can't be reversed." data-busy="Removing…">
-    <label>Go back to before <select name="date">{% for date in simmed_dates %}<option value="{{ date }}">{{ date | title_date }}</option>{% endfor %}</select></label>
+  <p>Removes the day you pick and every simmed day after it, playoffs included. {% if sims_every_game %}Every game is being simmed. Pick the top choice to bring the NBA Live games back.{% else %}Days played in NBA Live stay, unless you pick the top choice to sim the whole season.{% endif %}</p>
+  <form class="row" method="post" action="{{ url_for('undo') }}" data-confirm-form="Remove everything from there on? Simmed days can't be brought back." data-busy="Removing…">
+    <label>Go back to before <select name="date">{% if has_nba_live_days %}<option value="{{ "with-nba-live" if sims_every_game else "without-nba-live" }}">{{ season.schedule | min | title_date }}, {{ "with" if sims_every_game else "without" }} the NBA Live games</option>{% endif %}
+      {% for date in simmed_dates %}<option value="{{ date }}" {% if loop.first %}selected{% endif %}>{{ date | title_date }}</option>{% endfor %}</select></label>
     <button>Undo</button>
   </form>
 </section>

@@ -1,5 +1,7 @@
 from dataclasses import asdict, dataclass, field
 
+from hoops_sim.game import Play
+
 from .enums import Stage
 
 
@@ -29,6 +31,7 @@ class PlayedGame(ScheduledGame):
     periods: int = 4
     by_period: dict | None = None
     four_factors: dict | None = None
+    plays: list[Play] = field(default_factory=list)
 
     @property
     def winner_id(self) -> int:
@@ -53,7 +56,13 @@ class PlayedDay:
     lineup_changes: dict[str, list[str]] = field(default_factory=dict)
 
     def to_json(self) -> dict:
-        return asdict(self)
+        day = asdict(self)
+        for game in day["games"]:
+            del game["plays"]
+        return day
+
+    def get_plays(self) -> dict[str, list[Play]]:
+        return {game.key: game.plays for game in self.games if game.plays}
 
     @classmethod
     def from_json(cls, day: dict) -> "PlayedDay":

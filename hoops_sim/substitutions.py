@@ -6,6 +6,7 @@ FOUL_LIMIT = 6
 STINT_SECONDS = 270
 CLOSING_SECONDS = 330
 CLOSE_GAME = 15
+SAFE_LEAD = 15
 STAY_ON = 40
 
 
@@ -16,6 +17,9 @@ def choose_lineup(team: TeamGame, period: int, clock: float, elapsed: float, mar
     closing = period >= 4 and clock <= CLOSING_SECONDS and abs(margin) <= CLOSE_GAME
     if closing and all(player in available for player in team.closers):
         return team.in_roster_order(team.closers)
+    if period == 4 and abs(margin) >= SAFE_LEAD + clock / 60:
+        bench = [player for player in available if player not in team.starters]
+        available = bench if len(bench) >= 5 else available
 
     game_played = min(2880.0, elapsed + STINT_SECONDS) / 2880 if elapsed < 2880 else 1.1
     seconds_owed = {player: player.planned_minutes * 60 * game_played - player.box.sec + (STAY_ON if player in team.lineup else 0)

@@ -79,6 +79,28 @@ table.stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabu
 .sortable thead th { cursor: pointer; user-select: none; }
 .sortable thead th[aria-sort] { color: var(--text); }
 
+.ratings .raw { color: var(--muted); }
+.rising { color: #5cb874; font-weight: 600; }
+.falling { color: var(--danger); font-weight: 600; }
+.ratings button { min-height: 0; padding: 2px 10px; }
+.ratings tr:target > * { background: var(--raised); }
+dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 20px; max-width: min(440px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog form { display: grid; gap: 14px; }
+dialog input[type=number] { width: 80px; }
+
+.plays { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.plays th, .plays td { padding: 6px 9px; text-align: left; border-bottom: 1px solid #262626; color: var(--muted); font-weight: 400; }
+.plays thead th { font-size: .82rem; }
+.plays :is(th, td):not(:nth-child(3)) { width: 1%; white-space: nowrap; }
+.plays :is(th, td):last-child { text-align: right; }
+.plays .scored td { color: var(--text); font-weight: 600; }
+.plays img { display: block; }
+.plays .note { color: var(--accent); font-weight: 400; }
+.recap { margin: 0; font-weight: 600; }
+.all-plays { display: grid; gap: 18px; }
+.all-plays .card { margin-top: 14px; }
+
 .progress { color: var(--accent); font-weight: 600; }
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: #111; padding: 10px 18px; border-radius: 8px; max-width: calc(100vw - 32px); }
 
@@ -87,6 +109,7 @@ table.stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabu
   nav { order: 3; flex-basis: 100%; margin: 0 -9px; }
   h1 { font-size: 1.4rem; }
   .score-board strong { font-size: 2.2rem; }
+  .plays th, .plays td { padding: 6px 4px; }
 }
 
 textarea { width: 100%; margin: 10px 0; padding: 10px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 7px; }

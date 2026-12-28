@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import box_score, score_board, copy_button %}
+{% from "parts.html" import box_score, score_board, copy_button, play_by_play %}
 {% block title %}{{ teams[game.away_team_id].abbrev }} at {{ teams[game.home_team_id].abbrev }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -7,6 +7,16 @@
   <div class="row"><a class="button" href="{{ url_for('show_day', day=day) }}">← All games</a>{{ copy_button("Copy post", url_for("get_game_post", day=day, key=game.key), main=True) }}</div>
 </div>
 {{ score_board(game, teams) }}
+{% if plays %}
+<div class="switch">
+  <a href="{{ url_for('show_game', day=day, key=game.key) }}" {% if view != "plays" %}aria-current="page"{% endif %}>Box score</a>
+  <a href="{{ url_for('show_game', day=day, key=game.key, view='plays') }}" {% if view == "plays" %}aria-current="page"{% endif %}>Play-by-play</a>
+</div>
+{% endif %}
+{% if plays and view == "plays" %}
+{{ play_by_play(game, stories, teams) }}
+{% else %}
 {{ box_score(game, game.away_team_id, teams) }}
 {{ box_score(game, game.home_team_id, teams) }}
+{% endif %}
 {% endblock %}
