@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link %}
+{% block title %}History{% endblock %}
+{% macro tab(text, chosen, playoffs, sim) %}<a href="{{ url_for('show_history', playoffs=playoffs or None, sim=sim or None) }}#records" {% if chosen %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
+{% macro old_team(team_id, season, short=False) %}{% set names = team_names[season][team_id] %}{% if names[0] == teams[team_id].name %}{{ team_link(teams[team_id], short) }}{% else %}{{ names[1 if short else 0] }}{% endif %}{% endmacro %}
+{% macro star(is_live) %}{% if is_live %}<span class="live" title="NBA Live 06">*</span>{% endif %}{% endmacro %}
+{% macro book(title, marks, is_career=False) %}
+{% if marks %}
+<section class="card"><h3>{{ title }}</h3><table class="stats"><tbody>
+  {% for mark in marks %}
+  <tr><td class="rank">{{ loop.index }}</td><th>{% if mark.name %}{{ mark.name }}{% else %}{{ old_team(mark.team_id, mark.season) }}{% endif %}
+      <small>{% if mark.name %}{{ team_names[mark.season][mark.team_id][1] }}{% endif %}{% if mark.opponent_id is not none %} vs {{ team_names[mark.season][mark.opponent_id][1] }}, {{ mark.date | short_date }}{% elif not is_career %} {{ mark.season }}{% endif %}</small></th>
+    <td><b>{{ mark.value if mark.losses is none else mark.value ~ "–" ~ mark.losses }}</b>{{ star(mark.is_live) }}</td></tr>
+  {% endfor %}
+</tbody></table></section>
+{% endif %}
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div><h1>League history</h1><p><span class="live">*</span> NBA Live 06</p></div></div>
+<section class="card"><h2>Champions</h2><div class="scroll"><table class="stats left-aligned">
+  <thead><tr><th>Season</th><th>Champion</th><th>GM</th><th>Finals</th><th>Runner-up</th><th>Best record</th></tr></thead>
+  <tbody>{% for summary in summaries | reverse %}
+  <tr><th>{{ summary.season }}{{ star(summary.is_live) }}</th>
+    {% if summary.finals %}<td>{{ old_team(summary.finals.winner_id, summary.season) }}</td><td>{{ winners.get((summary.season, champion_award), "") }}</td><td>{{ summary.finals.wins }}–{{ summary.finals.losses }}</td><td>{{ old_team(summary.finals.loser_id, summary.season) }}</td>
+    {% else %}<td class="muted">Still being played</td><td></td><td></td><td></td>{% endif %}
+    <td>{% for best in summary.team_seasons[:1] %}{{ old_team(best.team_id, summary.season, True) }} {{ best.value }}–{{ best.losses }}{% endfor %}</td></tr>
+  {% endfor %}</tbody>
+</table></div></section>
+<section class="card"><h2>Awards</h2><div class="scroll"><table class="stats left-aligned">
+  <thead><tr><th>Season</th>{% for name in award_names %}<th>{{ name }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for season in award_seasons | reverse %}<tr><th>{{ season }}</th>{% for name in award_names %}<td>{{ winners.get((season, name), "") }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% if is_admin %}
+<details><summary>Give an award</summary>
+  <form class="row" method="post" action="{{ url_for('give_award') }}">
+    <label>Season <input name="season" value="{{ league_season }}" pattern="20\d\d/\d\d" size="8" required></label>
+    <label>Award <input name="award" list="award-names" maxlength="60" required></label>
+    <datalist id="award-names">{% for name in [champion_award] + award_names %}<option value="{{ name }}">{% endfor %}</datalist>
+    <label>Winner <input name="winner" maxlength="60" placeholder="Empty to remove"></label>
+    <button>Save</button>
+  </form>
+</details>
+{% endif %}
+</section>
+<section class="card"><h2>Season leaders</h2><div class="scroll"><table class="stats left-aligned">
+  <thead><tr><th>Season</th>{% for title in stat_names.values() %}<th>{{ title }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for summary in summaries | reverse if summary.team_seasons %}{% set leaders = get_season_leaders(summary) %}
+  <tr><th>{{ summary.season }}{{ star(summary.is_live) }}</th>{% for stat in stat_names %}<td>{{ leaders[stat].name }} <b>{{ leaders[stat].value }}</b></td>{% endfor %}</tr>
+  {% endfor %}</tbody>
+</table></div></section>
+<div class="page-head" id="records"><h2>Record book</h2><div class="row">
+  <div class="switch">{{ tab("Regular season", not playoffs, False, sim_only) }}{{ tab("Playoffs", playoffs, True, sim_only) }}</div>
+  {% if has_sim %}<div class="switch">{{ tab("All-time", not sim_only, playoffs, False) }}{{ tab("New sim only", sim_only, playoffs, True) }}</div>{% endif %}
+</div></div>
+<h2>Single game</h2>
+<div class="leaders">{% for stat, title in stat_names.items() %}{{ book(title, records.get_game_records(stat)) }}{% endfor %}{{ book("Team points", records.get_game_records("team_pts")) }}{{ book("Biggest win", records.get_game_records("margin")) }}</div>
+{% if not playoffs and records.get_best_seasons() %}
+<h2>Season averages</h2>
+<div class="leaders">{% for stat, title in stat_names.items() %}{{ book(title, records.get_season_records(stat)) }}{% endfor %}</div>
+{% endif %}
+<h2>Career totals</h2>
+<div class="leaders">{% for stat, title in stat_names.items() %}{{ book(title, records.get_career_records(stat), is_career=True) }}{% endfor %}</div>
+{% if not playoffs and records.get_best_seasons() %}
+<h2>Teams</h2>
+<div class="leaders">{{ book("Most wins", records.get_best_seasons()) }}{{ book("Fewest wins", records.get_worst_seasons()) }}{{ book("Longest win streaks", records.get_win_streaks()) }}{{ book("Longest losing streaks", records.get_losing_streaks()) }}</div>
+{% endif %}
+{% endblock %}

@@ -18,6 +18,7 @@ MOST_NOTES = 2
 class Line:
     play: Play
     text: str
+    is_home: bool
     notes: list[str] = field(default_factory=list)
     scored: bool = False
 
@@ -64,7 +65,8 @@ class Commentary:
         before, self.score = self.score, {True: play.home_pts, False: play.away_pts}
         if before[True] != before[False]:
             self.last_led[before[True] > before[False]] = play.period
-        line = Line(play, self._word(play, facts), scored=self.score != before)
+        is_defense = facts.kind == Kind.STEAL or facts.kind == Kind.MISS and facts.other != ""
+        line = Line(play, self._word(play, facts), play.is_home != is_defense, scored=self.score != before)
         notes = self._count(play, facts)
         if line.scored:
             notes = [*self._get_score_notes(play, facts, before), *notes]

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set main_class = "wide" %}
+{% from "parts.html" import team_link %}
+{% from "team_parts.html" import terms %}
+{% block title %}Draft rights{% endblock %}
+{% block content %}
+<h1>Draft rights</h1>
+<section class="card">
+  {% if picks is none %}<p>The draft rights couldn't be read. Try again in a minute.</p>
+  {% else %}
+  <div class="scroll"><table class="stats left-aligned tight draft">
+    <thead><tr><th></th>{% for year, _ in picks | groupby("year") %}<th colspan="2">{{ year }}</th>{% endfor %}</tr>
+      <tr><th>Original team</th>{% for _ in picks | groupby("year") %}<th>1st round</th><th>2nd round</th>{% endfor %}</tr></thead>
+    <tbody>{% for team_id, own_picks in picks | groupby("team_id") %}
+      <tr><th>{{ team_link(teams[team_id]) }}</th>{% for pick in own_picks %}<td>{% if pick.is_traded %}{{ team_link(teams[pick.owner_id], short=True) }}{% else %}<span class="muted">{{ teams[team_id].abbrev }}</span>{% endif %} {{ terms(pick) }}</td>{% endfor %}</tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endblock %}

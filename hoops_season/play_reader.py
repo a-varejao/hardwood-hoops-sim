@@ -22,6 +22,7 @@ class Kind(StrEnum):
     SUBSTITUTION = auto()
     SHOT_CLOCK = auto()
     TIME_EXPIRED = auto()
+    RAN_OUT_CLOCK = auto()
     OTHER = auto()
 
 
@@ -55,7 +56,8 @@ PATTERNS = {kind: re.compile(pattern) for kind, pattern in {
     Kind.TEAM_REBOUND: r"Rebound, .+ ball",
     Kind.SUBSTITUTION: r"Subs in: (?P<player>.+)",
     Kind.SHOT_CLOCK: r"Shot clock violation",
-    Kind.TIME_EXPIRED: r"Time expires before a shot"}.items()}
+    Kind.TIME_EXPIRED: r"Time expires before a shot",
+    Kind.RAN_OUT_CLOCK: r"Time runs out with the lead"}.items()}
 
 
 def read_play(text: str) -> Facts:

@@ -54,7 +54,6 @@ class TeamGame:
         self.name = team.name
         self.players = [PlayerGame(card, minutes) for card, minutes in zip(team.players, team.minutes)]
         self.starters = [self.players[i] for i in team.starters]
-        self.closers = [self.players[i] for i in team.closers]
         self.lineup = self.in_roster_order(self.starters)
         self.stats = TeamStats()
         self.points = 0

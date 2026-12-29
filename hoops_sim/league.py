@@ -3,6 +3,7 @@ from pathlib import Path
 
 from .impact import Impact, blend_impact
 from .league_data import LeagueData
+from .minutes_penalty import apply_minutes_penalty
 from .pbp_stats import PbpStatsService
 from .player_card import NBA_NAMES, PlayerCard, normalize_name
 from .possession_model import PossessionModel
@@ -46,6 +47,12 @@ class League:
         self.model = PossessionModel(stats.get_league_averages(), stats.get_average_player(list(nba_cards.values())))
         for card in self.cards.values():
             self.model.fit_shot_quality(card)
+
+    def get_card(self, player_id: int, planned_minutes: float) -> PlayerCard:
+        card = apply_minutes_penalty(self.cards[player_id], planned_minutes)
+        if card is not self.cards[player_id]:
+            self.model.fit_shot_quality(card)
+        return card
 
     def _get_position_group(self, player_id: int) -> str | None:
         return POSITION_GROUPS.get(self.players[player_id]["position"])

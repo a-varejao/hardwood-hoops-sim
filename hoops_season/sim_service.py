@@ -36,15 +36,15 @@ class SimService:
             return self.lineups
 
     def _load(self) -> None:
-        league = League(self.data_folder, GoogleSheetService().get_players(), self.ratings.get_ratings())
+        league = League(self.data_folder, GoogleSheetService().get_players(), self.ratings.get_sim_ratings())
         lineups = get_league_lineups(league)
         self.ratings.update(league, lineups)
         self.league, self.lineups = league, lineups
 
     def play(self, scheduled: ScheduledGame, seed: str | None = None) -> PlayedGame:
-        lineups = self.get_lineups()
-        result = Game(self.league.model, lineups[scheduled.home_team_id].team, lineups[scheduled.away_team_id].team, seed, play_by_play=True,
-                      playoffs=scheduled.stage.is_playoffs).play()
+        lineups, is_playoffs = self.get_lineups(), scheduled.stage.is_playoffs
+        home, away = (lineups[team_id].playoff_team if is_playoffs else lineups[team_id].team for team_id in scheduled.team_ids)
+        result = Game(self.league.model, home, away, seed, play_by_play=True, playoffs=is_playoffs).play()
         home, away = result["home_team"], result["away_team"]
         return PlayedGame(**vars(scheduled), home_pts=result["home_pts"], away_pts=result["away_pts"], periods=result["periods"],
                           home_box=get_box(result["home_box"]), away_box=get_box(result["away_box"]),

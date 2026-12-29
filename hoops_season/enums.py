@@ -14,6 +14,24 @@ class Stage(IntEnum):
         return self >= Stage.FIRST_ROUND
 
 
+class Role(StrEnum):
+    DEVELOPER = "developer"
+    COMMISSIONER = "commissioner"
+
+
 class Source(StrEnum):
     SIM = "sim"
     NBA_LIVE = "nba_live"
+
+
+class Per(StrEnum):
+    GAME = "game"
+    MINUTES = "36"
+    POSSESSIONS = "100"
+
+
+class Option(StrEnum):
+    TEAM = "team-option"
+    PLAYER = "player-option"
+    QUALIFYING_OFFER = "qualifying-offer"
+    CAP_HOLD = "cap-hold"

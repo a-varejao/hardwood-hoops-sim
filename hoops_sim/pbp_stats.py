@@ -12,6 +12,7 @@ HEADERS = {"User-Agent": "hoops-sim/1.0 (personal stats tool)"}
 FILE_KINDS = ("player", "team", "lineup", "pace")
 SEASON_WEIGHTS = (1.0, 0.5, 0.25)
 GAMES_BEFORE_NEW_SEASON = 10
+GAMES_FOR_REAL_MINUTES = 15
 PACE_MIXED_IN = 1000
 
 # rate: (made of, out of, average play mixed in)
@@ -141,6 +142,8 @@ class PbpStatsService:
                 add_counts(self.counts.setdefault(nba_id, {}), count_stats(row), weight)
                 if season == seasons[0]:
                     card.nba_team, card.minutes = row["TeamAbbreviation"], row["Minutes"]
+                if row["GamesPlayed"] >= GAMES_FOR_REAL_MINUTES:
+                    card.real_minutes = max(card.real_minutes or 0, round(row["Minutes"] / row["GamesPlayed"], 1))
         for nba_id, card in cards.items():
             card.possessions = self.counts[nba_id]["OffPoss"]
             card.position_group = self._guess_position_group(self.counts[nba_id])

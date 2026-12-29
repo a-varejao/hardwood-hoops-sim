@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from datetime import date, timedelta
 from functools import partial
@@ -5,10 +6,16 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, flash, redirect, render_template, request, url_for
 
+from hoops_season.cap_sheet import CapSheet
 from hoops_season.commentary import Commentary, PeriodStory
-from hoops_season.enums import Source, Stage
+from hoops_season.draft_pick import DraftPick
+from hoops_season.enums import Per, Role, Source, Stage
 from hoops_season.forum_posts import ForumPosts, format_pct, get_thread_title
-from hoops_season.league_games import PlayedGame, ScheduledGame
+from hoops_season.history_service import CHAMPION_AWARD, Award, HistoryService
+from hoops_season.league_games import PlayedGame
+from hoops_season.league_office import LeagueOffice
+from hoops_season.player_inputs import STYLE_RATES, get_player_inputs
+from hoops_season.record_book import RecordBook, get_season_leaders
 from hoops_season.rating_service import HIGHEST_RATING, LOWEST_RATING, MOST_POINTS_APART, RatedPlayer, RatingService
 from hoops_season.schedule_reader import read_schedule
 from hoops_season.season import Season
@@ -16,15 +23,22 @@ from hoops_season.season_service import SeasonOverError, SeasonService
 from hoops_season.season_store import DayAlreadyPlayedError, SeasonStore
 from hoops_season.sim_service import SimService
 from hoops_season.standings import CONFERENCES
-from hoops_season.statistics import LEADER_CATEGORIES
+from hoops_season.statistics import LEADER_CATEGORIES, PlayerTotals
+from hoops_season.trade import MOST_TEAMS, PROTECTIONS, Trade, TradeSide, get_assets
+from hoops_season.trade_post import TradePost
 from hoops_sim.game import Play
 from hoops_sim.league_data import IMPACT_FILES
+from hoops_sim.minutes_penalty import PENALTIES
+from hoops_sim.rating import RATING_PER_IMPACT
 
-from .access import Access, commissioner_only, refuse_other_sites
+from .access import Access, admin_only, refuse_other_sites
 from .daily_update import DailyUpdate
 from .data_folder import DataFolder
+from .team_view import TeamView
 
 LAST_UPDATE = "last-update.txt"
+MOST_NAME_LETTERS, MOST_AWARD_LETTERS = 40, 60
+RECORD_STATS = {"pts": "Points", "reb": "Rebounds", "ast": "Assists", "stl": "Steals", "blk": "Blocks", "tpm": "Threes"}
 DAY_POSTS = {"results": ("Results", ForumPosts.get_results), "standings": ("Standings", ForumPosts.get_standings), "leaders": ("League leaders", ForumPosts.get_leaders),
              "players": ("Player stats", ForumPosts.get_player_statistics), "teams": ("Team stats", ForumPosts.get_team_statistics)}
 STAGE_NAMES = {Stage.REGULAR: "Regular season", Stage.PLAY_IN: "Play-In", Stage.FIRST_ROUND: "First Round", Stage.SECOND_ROUND: "Second Round",
@@ -42,11 +56,13 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     ratings = RatingService(store)
     sim = SimService(folder.path, ratings)
     seasons = SeasonService(store, sim, folder.path)
-    access = app.extensions["access"] = Access(google_client_id, admin_emails, store.get_secret("cookie-secret"), is_hosted=store.is_postgres)
-    app.secret_key = access.secret_key
+    history = HistoryService(store, seasons, bundled_data)
+    office = LeagueOffice(lambda: seasons.data.teams)
+    access = app.extensions["access"] = Access(google_client_id, admin_emails, store)
+    app.secret_key = store.get_secret("cookie-secret").encode()
     app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=store.is_postgres, PERMANENT_SESSION_LIFETIME=timedelta(days=180),
                       MAX_CONTENT_LENGTH=4_400_000)
-    app.jinja_env.filters.update(title_date=get_thread_title, long_date=format_long_date, pct=format_pct)
+    app.jinja_env.filters.update(title_date=get_thread_title, long_date=format_long_date, short_date=format_short_date, pct=format_pct)
     app.before_request(refuse_other_sites)
 
     def tell_game(game: PlayedGame, plays: list[Play]) -> list[PeriodStory]:
@@ -92,10 +108,10 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         try:
             sim.forget()
             sim.get_lineups()
-            return "Raw ratings updated."
+            return "Blend updated."
         except Exception as error:
-            app.logger.exception("Raw ratings failed")
-            return f"Raw ratings couldn't be updated, so the last ones stay ({error})."
+            app.logger.exception("Blend failed")
+            return f"The blend couldn't be updated, so the last one stays ({error})."
 
     def update_everything() -> str:
         results = [update_impact("EPM", folder.download_epm)]
@@ -118,10 +134,39 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
 
     @app.context_processor
     def add_shared_values() -> dict:
-        return {"teams": seasons.data.teams, "is_commissioner": access.is_commissioner, "league_season": seasons.data.season,
+        return {"teams": seasons.data.teams, "user": access.user, "is_admin": access.is_admin, "can_sign_in": bool(google_client_id),
+                "league_season": seasons.data.season, "uses_ratings": ratings.is_in_use,
                 "impact_dates": get_impact_dates(), "Stage": Stage, "stage_names": STAGE_NAMES}
 
     @app.get("/")
+    def home():
+        if not google_client_id:
+            return redirect(url_for("show_day"))
+        if access.user and access.user.team_id is None:
+            return render_template("home.html", get_open_teams=get_open_teams)
+        season, team_id = seasons.get_season(), request.args.get("team", type=int)
+        if team_id not in season.teams:
+            team_id = access.user.team_id if access.user else min(season.teams, key=lambda team_id: seasons.data.teams[team_id]["name"])
+        per = next((per for per in Per if per == request.args.get("per")), Per.GAME)
+        return render_template("home.html", season=season, team_id=team_id, per=per, roster=get_roster_stats(season, team_id), **get_team_view(team_id))
+
+    def get_team_view(team_id: int) -> dict:
+        view = next((view for view in TeamView if view == request.args.get("view")), TeamView.STATS)
+        if view == TeamView.CAP_SHEET:
+            return {"view": view, "sheet": (office.get_cap_sheets() or {}).get(team_id)}
+        if view == TeamView.DRAFT_PICKS:
+            return {"view": view, "picks": get_draft_picks()}
+        return {"view": view}
+
+    def get_draft_picks() -> list[DraftPick] | None:
+        return office.get_draft_picks(int(seasons.data.season[:4]) + 1)
+
+    def get_roster_stats(season, team_id: int) -> list[tuple]:
+        totals = season.get_statistics().players
+        roster = [(player, totals.get(player.player_id) or PlayerTotals()) for player in ratings.get_roster(team_id)]
+        return sorted(roster, key=lambda row: -row[1].get_average("minutes"))
+
+    @app.get("/games")
     @app.get("/day/<day>")
     def show_day(day: str | None = None):
         season = seasons.get_season()
@@ -135,6 +180,21 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
                                can_undo=bool(played) and played.source == Source.SIM, day_posts=DAY_POSTS if played and is_regular else {},
                                is_season_end=day == max(season.schedule), previous=max((other for other in dates if other < day), default=None),
                                following=min((other for other in dates if other > day), default=None), dates=dates)
+
+    def get_open_teams() -> list[dict]:
+        taken = {user.team_id for user in access.get_users()}
+        return sorted((team for team_id, team in seasons.data.teams.items() if team_id not in taken), key=lambda team: team["name"])
+
+    @app.post("/my-team")
+    def pick_team():
+        if not access.user:
+            abort(403)
+        team_id = request.form.get("team_id", type=int)
+        if team_id not in seasons.data.teams:
+            abort(404)
+        if not store.claim_team(access.user.email, team_id):
+            flash("That team is taken, or you already have one.")
+        return redirect(url_for("home"))
 
     @app.get("/game/<day>/<key>")
     def show_game(day: str, key: str):
@@ -162,9 +222,42 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         season = seasons.get_season()
         if team_id not in season.teams:
             abort(404)
-        upcoming = [game for day in season.get_dates() if day not in season.days for game in season.get_games(day) if team_id in game.team_ids]
         return render_template("team.html", season=season, team_id=team_id, record=season.get_standings().records[team_id], statistics=season.get_statistics(),
-                               played=[game for game in season.games if team_id in game.team_ids], upcoming=upcoming)
+                               played=season.get_played(team_id), upcoming=season.get_upcoming(team_id), **get_team_view(team_id))
+
+    @app.get("/draft-rights")
+    def show_draft_rights():
+        return render_template("draft_rights.html", picks=get_draft_picks())
+
+    @app.get("/trade")
+    def show_trade():
+        trade = get_trade()
+        return render_template("trade.html", trade=trade, post=trade and TradePost(trade, seasons.data.teams), protections=PROTECTIONS, most_teams=MOST_TEAMS)
+
+    def get_trade() -> Trade | None:
+        sheets, picks, season = office.get_cap_sheets(), get_draft_picks(), seasons.get_season()
+        if not sheets or not picks:
+            return None
+        first_draft = int(seasons.data.season[:4]) + 1
+        teams = get_trade_teams(sheets)
+        sides = {letter: TradeSide(team_id, sheets[team_id], get_assets(team_id, sheets[team_id], picks, first_draft)) for letter, team_id in teams.items()}
+        for letter, side in sides.items():
+            new_teams = {key: teams.get(value) for key, value in get_choices(f"to-{letter}-").items()}
+            side.send(request.args.getlist(f"send-{letter}"), get_choices("terms-"), new_teams, [other for other in sides.values() if other is not side])
+        return Trade(list(sides.values()), picks, season.last_date or min(season.schedule), first_draft, is_offseason=not season.next_games)
+
+    def get_trade_teams(sheets: dict[int, CapSheet]) -> dict[str, int]:
+        by_name = sorted(sheets, key=lambda team_id: seasons.data.teams[team_id]["name"])
+        own_team = access.user.team_id if access.user else None
+        teams = {}
+        for letter in "abcd"[:MOST_TEAMS]:
+            if letter in "ab" or (letter in request.args and letter != request.args.get("remove")):
+                choices = [request.args.get(letter, type=int), own_team if letter == "a" else None, *by_name]
+                teams[letter] = next(team_id for team_id in choices if team_id in sheets and team_id not in teams.values())
+        return teams
+
+    def get_choices(prefix: str) -> dict[str, str]:
+        return {name.removeprefix(prefix): value for name, value in request.args.items() if name.startswith(prefix)}
 
     @app.get("/playoffs")
     def show_playoffs():
@@ -178,6 +271,13 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         lineups = sim.get_lineups()
         return render_template("lineups.html", lineups=lineups, players=sim.league.players)
 
+    @app.get("/model")
+    def show_model():
+        update_data()
+        lineups = sim.get_lineups()
+        return render_template("model.html", players=get_player_inputs(sim.league, lineups), view=request.args.get("view", "impact"), style_rates=STYLE_RATES,
+                               penalties={limit: points / RATING_PER_IMPACT for limit, points in PENALTIES.items()})
+
     def get_rated_players() -> list[RatedPlayer]:
         if not ratings.get_players():
             update_data()
@@ -185,20 +285,26 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         return ratings.get_players()
 
     def render_players(players: list[RatedPlayer]) -> str:
-        return render_template("players.html", players=players, most_points_apart=MOST_POINTS_APART, lowest=LOWEST_RATING, highest=HIGHEST_RATING)
+        return render_template("players.html", players=players, most_points_apart=MOST_POINTS_APART, penalties=PENALTIES, lowest=LOWEST_RATING, highest=HIGHEST_RATING)
 
     @app.get("/players")
     def show_players():
+        if not ratings.is_in_use:
+            return redirect(url_for("show_model"))
         return render_players(get_rated_players())
 
     @app.get("/stock-watch")
     def show_stock_watch():
+        if not ratings.is_in_use:
+            return redirect(url_for("show_model"))
         moved = [player for player in get_rated_players() if player.is_out_of_range]
         return render_players(sorted(moved, key=lambda player: -abs(player.change)))
 
     @app.post("/players")
-    @commissioner_only
+    @admin_only
     def change_rating():
+        if not ratings.is_in_use:
+            abort(404)
         player_id = request.form.get("player_id", type=int)
         before = next((player for player in ratings.get_players() if player.player_id == player_id), None) or abort(404)
         try:
@@ -210,19 +316,37 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
             flash(f"{before.name} went from {before.rating.overall} to {ratings.get_ratings()[player_id].overall} OVR.")
         return redirect(url_for("show_players", _anchor=f"player-{player_id}"))
 
-    @app.route("/matchup", methods=["GET", "POST"])
-    def show_matchup():
-        away, home = (request.values.get(side, type=int) for side in ("away", "home"))
-        game = post = None
-        if request.method == "POST":
-            if away == home or not {away, home} <= seasons.data.teams.keys():
-                flash("Pick two different teams.")
-            else:
-                update_data()
-                game = sim.play(ScheduledGame(date.today().isoformat(), home, away, key="matchup"))
-                post = get_posts(seasons.get_season()).get_game(game)
-        stories = tell_game(game, game.plays) if game else []
-        return render_template("matchup.html", away=away, home=home, game=game, post=post, stories=stories)
+    @app.get("/history")
+    def show_history():
+        summaries, awards = history.get_summaries(), history.get_awards()
+        playoffs, sim_only = "playoffs" in request.args, "sim" in request.args
+        return render_template("history.html", summaries=summaries, records=RecordBook(summaries, playoffs, with_live=not sim_only), playoffs=playoffs, sim_only=sim_only,
+                               has_sim=any(not player.is_live for summary in summaries for player in summary.players), stat_names=RECORD_STATS,
+                               team_names={summary.season: summary.teams for summary in summaries}, get_season_leaders=get_season_leaders,
+                               winners={(award.season, award.name): award.winner for award in awards}, champion_award=CHAMPION_AWARD,
+                               award_names=list(dict.fromkeys(award.name for award in awards if award.name != CHAMPION_AWARD)), award_seasons=sorted({award.season for award in awards}))
+
+    @app.post("/history/award")
+    @admin_only
+    def give_award():
+        season, name, winner = (request.form.get(field, "").strip()[:MOST_AWARD_LETTERS] for field in ("season", "award", "winner"))
+        if not re.fullmatch(r"20\d\d/\d\d", season) or not name:
+            flash("An award needs a season like 2026/27 and a name.")
+        else:
+            history.give_award(Award(season, name, winner))
+            flash(f"{season} {name}: {winner or 'nobody'}.")
+        return redirect(url_for("show_history"))
+
+    @app.post("/history/count")
+    @admin_only
+    def count_season():
+        history.count_current_season("counts" in request.form)
+        flash(f"{seasons.data.season} {'counts' if history.counts_current_season else 'does not count'} in league history.")
+        return redirect(url_for("commissioner"))
+
+    @app.get("/privacy")
+    def show_privacy():
+        return render_template("privacy.html")
 
     @app.get("/post/<kind>/<day>")
     def get_day_post(kind: str, day: str):
@@ -249,7 +373,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         return get_text(get_posts(seasons.get_season()).get_tiebreakers())
 
     @app.post("/sim")
-    @commissioner_only
+    @admin_only
     def sim_next_day():
         if daily_update:
             daily_update.finish()
@@ -266,7 +390,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
                 "next_stage": season.next_games[0].stage if season.next_games else None, "fixes": sum(map(len, day.lineup_changes.values()))}
 
     @app.post("/undo")
-    @commissioner_only
+    @admin_only
     def undo():
         choice = request.form["date"]
         if choice in RESTARTS:
@@ -276,30 +400,43 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         return redirect(url_for("show_day"))
 
     @app.get("/commissioner")
+    @admin_only
     def commissioner():
-        return render_template("commissioner.html", season=seasons.get_season(), google_client_id=google_client_id, is_open=access.is_open,
-                               last_update=store.get_text(LAST_UPDATE), can_start_new_season=access.is_commissioner and seasons.can_start_new_season(),
+        return render_template("commissioner.html", season=seasons.get_season(), is_open=access.is_open, counts_in_history=history.counts_current_season, users=access.get_users(), roles=list(Role), most_name_letters=MOST_NAME_LETTERS,
+                               admin_emails=access.admin_emails, last_update=store.get_text(LAST_UPDATE), can_start_new_season=seasons.can_start_new_season(),
                                has_nba_live_days=bool(seasons.data.nba_live_days), sims_every_game=seasons.sims_every_game)
 
-    @app.post("/sign-in")
+    @app.post("/users")
+    @admin_only
+    def change_user():
+        user = store.get_user(request.form.get("email", "")) or abort(404)
+        team_id = request.form.get("team_id", type=int)
+        name = request.form.get("name", "").strip()[:MOST_NAME_LETTERS] or user.name
+        store.change_user(user.email, name, {role for role in Role if role in request.form.getlist("role")}, team_id if team_id in seasons.data.teams else None)
+        flash(f"{name} is saved.")
+        return redirect(url_for("commissioner", _anchor="users"))
+
+    @app.route("/sign-in", methods=["GET", "POST"])
     def sign_in():
-        if not access.sign_in(request.form.get("credential", "")):
-            flash("That Google account isn't on the admin list.")
-        return redirect(url_for("commissioner"))
+        if request.method == "POST" and not access.sign_in(request.form.get("credential", "")):
+            flash("Google couldn't confirm that account. Try again.")
+        elif request.method == "POST" or access.user:
+            return redirect(get_next_page())
+        return render_template("sign_in.html", google_client_id=google_client_id)
 
     @app.post("/sign-out")
     def sign_out():
         access.sign_out()
-        return redirect(url_for("commissioner"))
+        return redirect(url_for("home"))
 
     @app.post("/update")
-    @commissioner_only
+    @admin_only
     def update_now():
         flash(update_everything())
         return redirect(url_for("commissioner"))
 
     @app.post("/new-season")
-    @commissioner_only
+    @admin_only
     def start_new_season():
         season = request.form.get("season", "").strip()
         try:
@@ -311,6 +448,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         except ValueError as error:
             flash(str(error))
             return redirect(url_for("commissioner"))
+        history.put_away_season()
         seasons.put_away_season()
         folder.save_new_season(season, schedule)
         reload_league_file()
@@ -325,8 +463,18 @@ def find_game(season: Season, day: str, key: str) -> PlayedGame:
     return next((game for game in played.games if game.key == key), None) or abort(404)
 
 
+def get_next_page() -> str:
+    page = request.args.get("next", "")
+    return page if re.fullmatch(r"(/[\w-]+)+", page) else url_for("home")
+
+
 def get_text(content: str) -> Response:
     return Response(content, mimetype="text/plain")
+
+
+def format_short_date(day: str) -> str:
+    played = date.fromisoformat(day)
+    return f"{played:%b} {played.day}, {played.year}"
 
 
 def is_date(day: str) -> bool:

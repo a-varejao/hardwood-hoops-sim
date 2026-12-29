@@ -2,10 +2,14 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from .enums import SpacingTier
+
 LINEUP_RATES = ("usage", "offensive_rebounding", "defensive_rebounding", "assists", "steals", "blocks", "shooting_fouls",
                 "floor_fouls", "offensive_fouls_drawn", "pace")
 
-SHOOTER_THREES = 2.0
+SHOOTER_THREES = 3.0
+SOME_SPACING_THREES = 2.0
+IGNORED_THREES = 1.0
 
 NBA_NAMES = {"shai g alexander": "shai gilgeous alexander", "nahshon hyland": "bones hyland", "dom barlow": "dominick barlow",
              "scottie pippen": "scotty pippen", "mohamed bamba": "mo bamba"}
@@ -20,6 +24,7 @@ class PlayerCard:
     nba_team: str | None = None
     possessions: float = 0.0
     minutes: float = 0.0
+    real_minutes: float | None = None
 
     usage: float = 0.0
     turnovers: float = 0.0
@@ -66,8 +71,18 @@ class PlayerCard:
         return self.on_ball + self.assists
 
     @property
+    def threes_made(self) -> float:
+        return 100 * self.usage * self.three_share * self.three_pct
+
+    @property
     def spacing(self) -> float:
-        return min(1.0, 100 * self.usage * self.three_share * self.three_pct / SHOOTER_THREES)
+        return min(1.0, max(0.0, self.threes_made - IGNORED_THREES) / (SHOOTER_THREES - IGNORED_THREES))
+
+    @property
+    def spacing_tier(self) -> SpacingTier:
+        if self.threes_made >= SHOOTER_THREES:
+            return SpacingTier.YES
+        return SpacingTier.SOME if self.threes_made >= SOME_SPACING_THREES else SpacingTier.NO
 
 
 def normalize_name(name: str) -> str:

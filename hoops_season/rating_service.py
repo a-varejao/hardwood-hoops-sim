@@ -4,10 +4,12 @@ from threading import Lock
 
 from hoops_sim.league import League
 from hoops_sim.lineups import Lineup
+from hoops_sim.minutes_penalty import get_minutes_penalty
 from hoops_sim.rating import Rating
 
 from .season_store import SeasonStore
 
+USES_LEAGUE_RATINGS = False
 LEAGUE_RATINGS, RAW_RATINGS = "league-ratings", "raw-ratings"
 MOST_POINTS_APART = 3
 LOWEST_RATING, HIGHEST_RATING = 40, 99
@@ -21,6 +23,9 @@ class RatedPlayer:
     team_id: int | None
     rating: Rating
     raw: Rating
+    real_minutes: float | None = None
+    sim_minutes: float | None = None
+    minutes_penalty: int = 0
 
     @property
     def change(self) -> int:
@@ -36,6 +41,13 @@ class RatingService:
         self.store = store
         self.lock = Lock()
 
+    @property
+    def is_in_use(self) -> bool:
+        return USES_LEAGUE_RATINGS
+
+    def get_sim_ratings(self) -> dict[int, Rating] | None:
+        return self.get_ratings() if self.is_in_use else None
+
     def get_ratings(self) -> dict[int, Rating]:
         return {int(player_id): Rating(*rating) for player_id, rating in self._read(LEAGUE_RATINGS).items()}
 
@@ -45,15 +57,20 @@ class RatingService:
                    for player in self._read(RAW_RATINGS).get("players", [])]
         return sorted(players, key=lambda player: (-player.rating.overall, -player.raw.overall, player.name))
 
+    def get_roster(self, team_id: int) -> list[RatedPlayer]:
+        return [player for player in self.get_players() if player.team_id == team_id]
+
     def update(self, league: League, lineups: dict[int, Lineup]) -> None:
         with self.lock:
             ratings = self.get_ratings()
             if league.raw_ratings.keys() - ratings.keys():
                 self._save(LEAGUE_RATINGS, league.raw_ratings | ratings)
         team_ids = {player_id: team_id for team_id, lineup in lineups.items() for player_id in lineup.roster}
-        raw = {"players": [{"player_id": player_id, "name": league.players[player_id]["name"], "position": league.players[player_id]["position"],
-                            "team_id": team_ids.get(player_id), "raw": rating} for player_id, rating in league.raw_ratings.items()]}
-        self._save(RAW_RATINGS, raw)
+        planned = {card.player_id: minutes for lineup in lineups.values() for card, minutes in lineup.get_planned_minutes()}
+        players = [{"player_id": player_id, "name": league.players[player_id]["name"], "position": league.players[player_id]["position"],
+                    "team_id": team_ids.get(player_id), "raw": rating, "real_minutes": league.cards[player_id].real_minutes, "sim_minutes": planned.get(player_id),
+                    "minutes_penalty": get_minutes_penalty(league.cards[player_id], planned.get(player_id, 0))} for player_id, rating in league.raw_ratings.items()]
+        self._save(RAW_RATINGS, {"players": players})
 
     def change(self, player_id: int, offense: int, defense: int) -> None:
         if not all(LOWEST_RATING <= side <= HIGHEST_RATING for side in (offense, defense)):

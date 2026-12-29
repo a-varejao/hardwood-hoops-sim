@@ -21,7 +21,7 @@ OTHERS = {
     Kind.SHOOTING_FOUL: ("{other} fouls {player} on the shot", "{player} draws a shooting foul on {other}"),
     Kind.FLOOR_FOUL: ("Non-shooting foul on {other}", "{other} is called for a non-shooting foul"),
     Kind.BONUS_FOUL: ("Foul on {other}, and {player} goes to the line in the bonus",),
-    Kind.STEAL: ("{other} steals it from {player}", "{other} takes it away from {player}", "{player} loses it to {other}"),
+    Kind.STEAL: ("{other} steals it from {player}", "{other} takes it away from {player}"),
     Kind.OFFENSIVE_FOUL: ("Offensive foul on {player}", "{player} is called for an offensive foul"),
     Kind.TURNOVER: ("{player} turns it over out of play", "{player} loses it out of play"),
     Kind.OFFENSIVE_REBOUND: ("{player} grabs the offensive rebound", "{player} keeps it alive with the offensive rebound"),
@@ -30,7 +30,8 @@ OTHERS = {
     Kind.TEAM_REBOUND: ("{team} ball after the miss",),
     Kind.SUBSTITUTION: ("Checking in for the {team}: {player}",),
     Kind.SHOT_CLOCK: ("Shot clock violation on the {team}",),
-    Kind.TIME_EXPIRED: ("Time runs out on the {team}",)}
+    Kind.TIME_EXPIRED: ("Time runs out on the {team}",),
+    Kind.RAN_OUT_CLOCK: ("The {team} run out the clock",)}
 
 
 def get_options(facts: Facts) -> tuple[str, ...]:

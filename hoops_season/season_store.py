@@ -7,7 +7,9 @@ from pathlib import Path
 
 from hoops_sim.game import Play
 
+from .enums import Role
 from .league_games import PlayedDay
+from .user import User
 
 
 class DayAlreadyPlayedError(Exception):
@@ -16,7 +18,8 @@ class DayAlreadyPlayedError(Exception):
 
 class SeasonStore:
     TABLES = ("CREATE TABLE IF NOT EXISTS days (season TEXT, date TEXT, saved_at TEXT, data {blob}, plays {blob}, PRIMARY KEY (season, date))",
-              "CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, saved_at TEXT, data {blob})")
+              "CREATE TABLE IF NOT EXISTS files (name TEXT PRIMARY KEY, saved_at TEXT, data {blob})",
+              "CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT, role TEXT, team_id INTEGER, joined_at TEXT)")
 
     def __init__(self, database: str):
         self.database = database
@@ -98,6 +101,25 @@ class SeasonStore:
     def save_file(self, name: str, content: bytes) -> None:
         self._execute("INSERT INTO files VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET saved_at = excluded.saved_at, data = excluded.data",
                       [(name, get_time(), gzip.compress(content))])
+
+    def get_users(self) -> list[User]:
+        return [User(email, name, {role for role in Role if role in roles.split(",")}, team_id)
+                for email, name, roles, team_id in self._execute("SELECT email, name, role, team_id FROM users ORDER BY joined_at")]
+
+    def get_user(self, email: str) -> User | None:
+        return next((user for user in self.get_users() if user.email == email), None)
+
+    def add_user(self, email: str, name: str) -> None:
+        self._execute("INSERT INTO users (email, name, role, joined_at) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING",
+                      [(email, name, "", get_time())])
+
+    def change_user(self, email: str, name: str, roles: set[Role], team_id: int | None) -> None:
+        self._execute("UPDATE users SET name = ?, role = ?, team_id = ? WHERE email = ?", [(name, ",".join(sorted(roles)), team_id, email)])
+
+    def claim_team(self, email: str, team_id: int) -> bool:
+        self._execute("UPDATE users SET team_id = ? WHERE email = ? AND team_id IS NULL AND NOT EXISTS (SELECT 1 FROM users WHERE team_id = ?)",
+                      [(team_id, email, team_id)])
+        return self.get_user(email).team_id == team_id
 
 
 def get_time() -> str:

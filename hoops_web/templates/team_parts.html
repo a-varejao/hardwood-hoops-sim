@@ -1,0 +1,44 @@
+{% from "parts.html" import team_link %}
+
+{% macro view_tabs(endpoint, view) -%}
+<div class="switch">{% for value, text in (("stats", "Stats"), ("cap", "Cap sheet"), ("draft", "Draft picks")) %}<a href="{{ url_for(endpoint, view=value, **kwargs) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}</div>
+{%- endmacro %}
+
+{% macro money(amount) %}{% if amount is not none %}{{ "−" if amount < 0 }}${{ "{:,}".format(amount | abs) }}{% endif %}{% endmacro %}
+
+{% macro cap_sheet(sheet) %}
+<section class="card">
+  {% if sheet %}
+  <div class="page-head"><h2>Cap sheet</h2><p>Salary cap {{ money(sheet.salary_cap) }} · Hard cap {{ money(sheet.hard_cap) }}</p></div>
+  <div class="scroll"><table class="stats tight">
+    <thead><tr><th>Player</th><th>Bird rights</th>{% for season in sheet.seasons %}<th>{{ season }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for contract in sheet.contracts | sort(attribute="is_dead_money") %}
+      <tr {% if contract.is_dead_money %}class="dead"{% endif %}><th>{{ contract.name }}{% if contract.is_injured %} <small>IR</small>{% endif %}</th><td>{{ {"*": "Yes", "**": "With option"}[contract.bird_rights] }}</td>
+        {% for salary in contract.salaries %}<td {% if salary and salary.option %}class="{{ salary.option }}"{% endif %}>{{ money(salary.amount) if salary }}</td>{% endfor %}</tr>
+    {% endfor %}</tbody>
+    <tfoot>
+      <tr><th>Total</th><td></td>{% for total in sheet.totals %}<td>{{ money(total) if total }}</td>{% endfor %}</tr>
+      <tr><th>Cap space</th><td></td><td>{{ money(sheet.cap_space) }}</td></tr>
+      <tr><th>Hard cap space</th><td></td><td>{{ money(sheet.hard_cap_space) }}</td></tr>
+    </tfoot>
+  </table></div>
+  <div class="row"><small class="team-option">Team option</small><small class="player-option">Player option</small><small class="qualifying-offer">Qualifying offer</small><small class="cap-hold">Cap hold</small><small>Dead money</small></div>
+  {% else %}<p>The cap sheet couldn't be read. Try again in a minute.</p>{% endif %}
+</section>
+{% endmacro %}
+
+{% macro terms(pick) %}{% if pick.protection %}<small>Top {{ pick.protection }} protected</small>{% endif %}{% if pick.note %}<small>{{ pick.note }}</small>{% endif %}{% endmacro %}
+
+{% macro draft_picks(picks, team_id, teams) %}
+<section class="card"><h2>Draft picks</h2>
+  {% if picks is none %}<p>The draft picks couldn't be read. Try again in a minute.</p>
+  {% else %}
+  <div class="scroll"><table class="stats left-aligned">
+    <thead><tr><th>Year</th><th>Round</th><th>Original team</th><th>Protection</th></tr></thead>
+    <tbody>{% for pick in picks | selectattr("owner_id", "equalto", team_id) | sort(attribute="year,round") %}
+      <tr><td>{{ pick.year }}</td><td>{{ pick.round }}</td><th>{{ team_link(teams[pick.team_id]) }}</th><td>{{ terms(pick) }}</td></tr>
+    {% else %}<tr><td>None</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endmacro %}

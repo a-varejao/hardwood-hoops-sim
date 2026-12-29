@@ -3,14 +3,14 @@ from itertools import product
 
 from .google_sheet import POSITIONS, GoogleSheetService
 from .league import League
+from .minutes_penalty import get_minutes_penalty
 from .player_card import PlayerCard, normalize_name
 from .team import Team
 
 BENCH_MIN, BENCH_MAX = 3, 7
-START_RULES = ((1, 1), (2, 3), (3, 5))
 
-STARTER_MINUTES = 36.8
-BENCH_MINUTES = (16, 14, 12, 7, 4, 2, 1)
+REGULAR_MINUTES = (36, 33.5, 32, 29.5, 27, 22, 18, 16, 12.5, 8.5, 3.5, 1.5)
+PLAYOFF_MINUTES = (40, 38.5, 35.5, 32.5, 30, 19.5, 16, 12, 7.5, 5, 2.5, 1)
 
 
 @dataclass
@@ -19,40 +19,23 @@ class Lineup:
     bench: list[int]
     changes: list[str] = field(default_factory=list)
     team: Team | None = None
+    playoff_team: Team | None = None
     roster: list[int] = field(default_factory=list)
 
     def get_planned_minutes(self) -> list[tuple[PlayerCard, float]]:
         return list(zip(self.team.players, self.team.minutes))
 
 
-def get_broken_rules(active: list[dict], starters: set[int]) -> list[str]:
-    ranked = sorted(active, key=lambda player: -player["overall"])
-    broken = []
-    for needed, top in START_RULES:
-        if len(ranked) < top:
-            continue
-        top_players = [player for player in ranked if player["overall"] >= ranked[top - 1]["overall"]]
-        if sum(player["id"] in starters for player in top_players) < needed:
-            broken.append(f"must start {ranked[0]['name']}, the best player" if top == 1 else f"must start {needed} of the top {top} by OVR")
-    return broken
-
-
 def fix_lineup(submitted: list[dict], active: list[dict], injured: set[str]) -> Lineup:
     names = {player["id"]: player["name"] for player in active}
     slots, bench, changes = read_submitted(submitted, active, injured)
 
-    broken = get_broken_rules(active, set(slots) - {None})
-    starters = slots
-    if None in slots or broken:
-        starters = get_best_legal_five(slots, active)
-        reason = "a starting spot was empty" if None in slots else "; ".join(broken)
-        for position, old, new in zip(POSITIONS, slots, starters):
-            if old != new:
-                replaced = f" instead of {names[old]}" if old else ""
-                changes.append(f"{position}: {names[new]} starts{replaced} ({reason})")
+    starters = fill_empty_spots(slots, active) if None in slots else slots
+    for position, old, new in zip(POSITIONS, slots, starters):
+        if old != new:
+            changes.append(f"{position}: {names[new]} starts (the spot was empty)")
 
-    benched = [player_id for player_id in slots if player_id and player_id not in starters]
-    bench = (benched + [player_id for player_id in bench if player_id not in starters])[:BENCH_MAX]
+    bench = [player_id for player_id in bench if player_id not in starters][:BENCH_MAX]
     unused = sorted((player for player in active if player["id"] not in starters + bench), key=lambda player: -player["overall"])
     for player in unused[:max(0, BENCH_MIN - len(bench))]:
         bench.append(player["id"])
@@ -81,7 +64,7 @@ def read_submitted(submitted: list[dict], active: list[dict], injured: set[str])
     return slots, bench, changes
 
 
-def get_best_legal_five(slots: list, active: list[dict]) -> list[int]:
+def fill_empty_spots(slots: list, active: list[dict]) -> list[int]:
     def own_positions(player):
         return player["allowed"]
 
@@ -91,26 +74,37 @@ def get_best_legal_five(slots: list, active: list[dict]) -> list[int]:
     def any_position(player):
         return POSITIONS
 
-    def score(five):
-        ids = [player["id"] for player in five]
-        return (sum(player_id in slots for player_id in ids), sum(player_id == slot for player_id, slot in zip(ids, slots)),
-                sum(player["overall"] for player in five))
+    def get_total(five):
+        return sum(player["overall"] for player in five)
 
-    def is_legal(five):
-        ids = {player["id"] for player in five}
-        return len(ids) == 5 and not get_broken_rules(active, ids)
+    def has_no_repeats(five):
+        return len({player["id"] for player in five}) == 5
 
     for get_positions in (own_positions, nearby_positions, any_position):
-        options = [[player for player in active if position in get_positions(player) or player["id"] == slot]
+        options = [[player for player in active if (player["id"] == slot if slot else position in get_positions(player))]
                    for position, slot in zip(POSITIONS, slots)]
-        best = max(filter(is_legal, product(*options)), key=score, default=None)
+        best = max(filter(has_no_repeats, product(*options)), key=get_total, default=None)
         if best:
             return [player["id"] for player in best]
     raise ValueError("fewer than five active players")
 
 
-def get_minutes(lineup: Lineup) -> dict[int, float]:
-    return dict.fromkeys(lineup.starters, STARTER_MINUTES) | dict(zip(lineup.bench, BENCH_MINUTES))
+def rank_starters(league: League, lineup: Lineup) -> list[int]:
+    by_impact = sorted(lineup.starters, key=lambda player_id: -league.cards[player_id].impact)
+    top_two = sorted(by_impact, key=lambda player_id: get_minutes_penalty(league.cards[player_id], REGULAR_MINUTES[0]) > 0)[:2]
+    return top_two + [player_id for player_id in by_impact if player_id not in top_two]
+
+
+def get_minutes(ranked: list[int], slots: tuple[float, ...]) -> dict[int, float]:
+    minutes = dict(zip(ranked, slots))
+    bench = ranked[5:len(slots)]
+    if len(bench) == BENCH_MIN:
+        minutes |= dict.fromkeys(bench, sum(slots[5:]) / BENCH_MIN)
+    elif len(bench) > BENCH_MIN:
+        share = sum(slots[5:]) / sum(minutes[player_id] for player_id in bench)
+        minutes |= {player_id: minutes[player_id] * share for player_id in bench}
+    total = sum(minutes.values())
+    return {player_id: planned * 240 / total for player_id, planned in minutes.items()}
 
 
 def get_league_lineups(league: League) -> dict[int, Lineup]:
@@ -137,7 +131,10 @@ def get_team_lineup(league: League, team_name: str, submitted: list[dict], roste
     lineup = fix_lineup(submitted, active, injured)
     lineup.changes += [f"No player data for {name}: left out" for name in healthy if name not in player_ids]
     lineup.roster = [player_ids[name] for name in roster if name in player_ids]
-    minutes = get_minutes(lineup)
-    lineup.team = Team(team_name, [league.cards[player_id] for player_id in minutes], list(minutes.values()),
-                       [league.cards[player_id] for player_id in lineup.starters])
+    ranked = rank_starters(league, lineup) + lineup.bench
+    minutes, playoff_minutes = get_minutes(ranked, REGULAR_MINUTES), get_minutes(ranked, PLAYOFF_MINUTES)
+    order = lineup.starters + lineup.bench
+    cards = [league.get_card(player_id, minutes[player_id]) for player_id in order]
+    lineup.team = Team(team_name, cards, [minutes[player_id] for player_id in order], cards[:5])
+    lineup.playoff_team = Team(team_name, cards, [playoff_minutes[player_id] for player_id in order], cards[:5])
     return lineup

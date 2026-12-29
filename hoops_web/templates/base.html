@@ -1,33 +1,48 @@
-{% from "parts.html" import nav_link %}
+{% from "parts.html" import nav_link, team_link %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="google-site-verification" content="Tx_QdI9uvygNNoDeRGiGv1ehvTl-_yO2zLg9U3iS2XQ">
   <title>{% block title %}{% endblock %} · Hardwood Hoops</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}">
   <script src="{{ url_for('static', filename='site.js') }}" defer></script>
 </head>
 <body>
   <header class="site-header">
-    <a class="brand" href="{{ url_for('show_day') }}">Hardwood Hoops <span>{{ league_season }}</span></a>
-    <nav>
+    <button class="menu-button" popovertarget="menu" aria-label="Menu">☰</button>
+    <a class="brand" href="{{ url_for('home') }}">Hardwood Hoops</a>
+    <nav id="menu" popover>
+      {% if can_sign_in %}{{ nav_link("Home", "home") }}{% endif %}
       {{ nav_link("Games", "show_day") }}
       {{ nav_link("Standings", "show_standings") }}
       {{ nav_link("Stats", "show_stats") }}
       {{ nav_link("Playoffs", "show_playoffs") }}
-      {{ nav_link("Players", "show_players") }}
-      {{ nav_link("Stock Watch", "show_stock_watch") }}
-      {{ nav_link("Any matchup", "show_matchup") }}
+      {% if uses_ratings %}{{ nav_link("Players", "show_players") }}{% endif %}
+      {{ nav_link("Model", "show_model") }}
+      {% if uses_ratings %}{{ nav_link("Stock Watch", "show_stock_watch") }}{% endif %}
       {{ nav_link("Lineups", "show_lineups") }}
-      {{ nav_link("Commissioner", "commissioner") }}
+      {{ nav_link("Draft rights", "show_draft_rights") }}
+      {{ nav_link("Trade Tool", "show_trade") }}
+      {{ nav_link("History", "show_history") }}
+      {% if is_admin %}{{ nav_link("Commissioner", "commissioner") }}{% endif %}
     </nav>
+    {% if user %}
+    <form class="account" method="post" action="{{ url_for('sign_out') }}">
+      {% if user.team_id is not none %}{{ team_link(teams[user.team_id], short=True) }}{% endif %}
+      <span>{{ user.name }}</span><button>Sign out</button>
+    </form>
+    {% elif can_sign_in %}<a class="button account" href="{{ url_for('sign_in', next=request.path) }}">Sign in</a>{% endif %}
   </header>
-  <main>
+  <main{% if main_class %} class="{{ main_class }}"{% endif %}>
     {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}
   </main>
-  <footer>Raw ratings are based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ impact_dates.EPM | long_date }}){% if impact_dates.DARKO %}, <a href="https://www.darko.app">DARKO</a> ({{ impact_dates.DARKO | long_date }}){% endif %}{% if impact_dates.LEBRON %}, LEBRON by <a href="https://www.bball-index.com">BBall Index</a> ({{ impact_dates.LEBRON | long_date }}){% endif %}. Player stats from <a href="https://www.pbpstats.com">pbpstats</a>.</footer>
+  <footer>
+    The blend is based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ impact_dates.EPM | long_date }}){% if impact_dates.DARKO %}, <a href="https://www.darko.app">DARKO</a> ({{ impact_dates.DARKO | long_date }}){% endif %}{% if impact_dates.LEBRON %}, LEBRON by <a href="https://www.bball-index.com">BBall Index</a> ({{ impact_dates.LEBRON | long_date }}){% endif %}. Player stats from <a href="https://www.pbpstats.com">pbpstats</a>.
+    Hardwood Hoops is an NBA sim league. This site plays its games and keeps its scores, standings and stats. <a href="{{ url_for('show_privacy') }}">Privacy policy</a>
+  </footer>
   <div id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

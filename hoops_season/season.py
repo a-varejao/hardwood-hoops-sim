@@ -50,6 +50,12 @@ class Season:
             return self.days[date].games
         return self.next_games if date == self.next_date else self.schedule.get(date, [])
 
+    def get_played(self, team_id: int) -> list[PlayedGame]:
+        return [game for game in self.games if team_id in game.team_ids]
+
+    def get_upcoming(self, team_id: int) -> list[ScheduledGame]:
+        return [game for date in self.get_dates() if date not in self.days for game in self.get_games(date) if team_id in game.team_ids]
+
     def get_standings(self, date: str | None = None) -> Standings:
         return Standings(self.teams, self._get_games_through(date))
 

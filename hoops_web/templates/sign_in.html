@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Sign in</h1></div>
+<section class="card">
+  {% if google_client_id %}
+  <form id="sign-in" method="post"><input type="hidden" name="credential"></form>
+  <div id="g_id_onload" data-client_id="{{ google_client_id }}" data-callback="signIn" data-auto_prompt="false"></div>
+  <div class="g_id_signin" data-type="standard" data-size="large"></div>
+  <script src="https://accounts.google.com/gsi/client" defer></script>
+  {% else %}<p>Google sign-in isn't set up for this site.</p>{% endif %}
+</section>
+{% endblock %}

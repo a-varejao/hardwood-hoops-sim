@@ -6,6 +6,16 @@
 <a class="team" style="--team: {{ team.color if team.color == 'darkred' else '#' ~ team.color }}" href="{{ url_for('show_team', team_id=team.team_id) }}"><img src="{{ team.small_logo }}" alt="" width="22" height="22" loading="lazy">{{ team.abbrev if short else team.name }}</a>
 {%- endmacro %}
 
+{% macro result_row(game, team_id, teams, short=False) -%}
+{% set opponent = game.get_opponent(team_id) %}
+<tr><td class="left">{{ game.date | title_date }}</td><th>{{ "vs" if game.home_team_id == team_id else "at" }} {{ team_link(teams[opponent], short) }}</th>
+  <td><a href="{{ url_for('show_game', day=game.date, key=game.key) }}"><b>{{ "W" if game.winner_id == team_id else "L" }}</b> {{ game.get_points(team_id) }}–{{ game.get_points(opponent) }}</a></td></tr>
+{%- endmacro %}
+
+{% macro upcoming_row(game, team_id, teams, short=False) -%}
+<tr><td class="left">{{ game.date | title_date }}</td><th>{{ "vs" if game.home_team_id == team_id else "at" }} {{ team_link(teams[game.get_opponent(team_id)], short) }}</th></tr>
+{%- endmacro %}
+
 {% macro copy_button(text, url, main=False) -%}
 <button type="button" class="{{ 'main' if main }}" data-copy-url="{{ url }}">{{ text }}</button>
 {%- endmacro %}
@@ -82,7 +92,7 @@
     <tbody>
       {% for line in story.lines %}
       {% set play = line.play %}
-      {% set team = teams[game.home_team_id if play.is_home else game.away_team_id] %}
+      {% set team = teams[game.home_team_id if line.is_home else game.away_team_id] %}
       <tr {% if line.scored %}class="scored"{% endif %}><td>{{ play.clock }}</td><td><img src="{{ team.small_logo }}" alt="{{ team.abbrev }}" title="{{ team.name }}" width="22" height="22" loading="lazy"></td><td>{{ line.text }}{% if line.notes %} <span class="note">{{ line.notes | join(" ") }}</span>{% endif %}</td><td>{{ play.away_pts ~ "–" ~ play.home_pts if line.scored }}</td></tr>
       {% endfor %}
     </tbody>

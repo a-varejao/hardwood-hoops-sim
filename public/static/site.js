@@ -23,7 +23,7 @@ async function copyPost(button) {
       "text/plain": new Blob([text], { type: "text/plain" }), // for the forum's BBCode tab
       "text/html": new Blob([getHtml(text)], { type: "text/html" }), // for its Preview tab
     })]);
-    showToast("Copied. Paste it into the forum post.");
+    showToast("Copied.");
   } catch (error) {
     showToast(`Not copied: ${error.message}`);
   }
@@ -72,7 +72,7 @@ function sortTable(header) {
   const isUp = header.getAttribute("aria-sort") === "descending";
   header.parentElement.querySelectorAll("th").forEach((other) => other.removeAttribute("aria-sort"));
   header.setAttribute("aria-sort", isUp ? "ascending" : "descending");
-  const getValue = (row) => { const text = row.cells[column].textContent.trim(); return text === "" || isNaN(text) ? text : Number(text); };
+  const getValue = (row) => { const text = row.cells[column].textContent.trim(); if (text === "–") return -1; return text === "" || isNaN(text) ? text : Number(text); };
   const compare = (a, b) => (typeof a === "number" && typeof b === "number" ? b - a : String(a).localeCompare(String(b)));
   body.append(...[...body.rows].sort((a, b) => compare(getValue(a), getValue(b)) * (isUp ? -1 : 1)));
 }
@@ -114,11 +114,28 @@ document.addEventListener("click", (event) => {
     const panel = sim.closest(".sim-panel");
     runSim(panel, sim.dataset.sim === "day" ? "day" : panel.querySelector("[data-sim-target]").value);
   }
-  const header = event.target.closest(".sortable thead th");
+  const header = event.target.closest(".sortable thead tr:last-child th");
   if (header) sortTable(header);
 });
 
 document.addEventListener("change", (event) => { if (event.target.matches("[data-submit]")) event.target.form.submit(); });
+
+async function checkTrade(form) {
+  const choices = new URLSearchParams([...new FormData(form)].filter(([, value]) => value));
+  const address = `${location.pathname}?${choices}`;
+  history.replaceState(null, "", address);
+  const response = await fetch(address);
+  if (!response.ok || address !== location.pathname + location.search) return;
+  const page = new DOMParser().parseFromString(await response.text(), "text/html");
+  if (address === location.pathname + location.search) document.getElementById("trade-result").replaceWith(page.getElementById("trade-result"));
+}
+
+document.addEventListener("change", (event) => {
+  const form = event.target.closest("[data-trade]");
+  if (!form || event.target.matches("[data-submit]")) return;
+  if (event.target.matches("[type=checkbox]")) event.target.closest("tr").querySelectorAll("select").forEach((select) => { select.disabled = !event.target.checked; });
+  checkTrade(form);
+});
 
 document.addEventListener("input", (event) => {
   if (!event.target.matches("[data-filter]")) return;

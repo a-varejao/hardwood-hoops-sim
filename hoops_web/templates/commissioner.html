@@ -2,17 +2,6 @@
 {% block title %}Commissioner{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Commissioner</h1></div></div>
-{% if not is_commissioner %}
-<section class="card">
-  {% if google_client_id %}
-  <p>Sign in to run games. Everything else on the site is open to everyone.</p>
-  <form id="sign-in" method="post" action="{{ url_for('sign_in') }}"><input type="hidden" name="credential"></form>
-  <div id="g_id_onload" data-client_id="{{ google_client_id }}" data-callback="signIn" data-auto_prompt="false"></div>
-  <div class="g_id_signin" data-type="standard" data-size="large"></div>
-  <script src="https://accounts.google.com/gsi/client" defer></script>
-  {% else %}<p>Google sign-in isn't set up for this site, so nobody can run games. Set GOOGLE_CLIENT_ID and ADMIN_EMAILS on the host.</p>{% endif %}
-</section>
-{% else %}
 <section class="card">
   <h2>{{ league_season }} season</h2>
   <p>{% if season.next_date %}Next to play: {{ season.next_date | long_date }}.{% else %}{{ teams[season.playoffs.champion_id].name }} won the title.{% endif %}
@@ -42,6 +31,28 @@
   <form class="row" method="post" action="{{ url_for('update_now') }}" data-busy="Updating…"><button>Update now</button><span class="muted">EPM, DARKO, LEBRON and this season's NBA stats. Takes up to a minute.</span></form>
   {% if last_update %}<p class="muted">Last update: {{ last_update }}</p>{% endif %}
 </section>
+<section class="card"><h2>League history</h2>
+  <p>{{ league_season }} {{ "counts" if counts_in_history else "doesn't count yet" }}.</p>
+  <form class="row" method="post" action="{{ url_for('count_season') }}">{% if not counts_in_history %}<input type="hidden" name="counts" value="yes">{% endif %}<button>{{ "Leave it out" if counts_in_history else "Count " ~ league_season }}</button></form>
+</section>
+{% if not is_open %}
+<section class="card" id="users"><h2>Users</h2>
+  <div class="scroll"><table class="stats users">
+    <thead><tr><th>Name</th><th>Email</th><th>Team</th><th>Roles</th><td></td></tr></thead>
+    <tbody>
+    {% for person in users %}
+    {% set form = "user-" ~ loop.index %}
+    {% set is_fixed = person.email in admin_emails %}
+    <tr><th><input name="name" form="{{ form }}" value="{{ person.name }}" maxlength="{{ most_name_letters }}" size="20" aria-label="Name for {{ person.email }}" required></th><td>{{ person.email }}</td>
+      <td><select name="team_id" form="{{ form }}" aria-label="Team for {{ person.name }}"><option value="">No team</option>
+        {% for team in teams.values() | sort(attribute="name") %}<option value="{{ team.team_id }}" {% if team.team_id == person.team_id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}</select></td>
+      <td><div class="row">{% for role in roles %}<label><input type="checkbox" name="role" form="{{ form }}" value="{{ role }}" {% if role in person.roles %}checked{% endif %} {% if is_fixed and role == "developer" %}disabled title="Always a developer"{% endif %}> {{ role | title }}</label>{% endfor %}</div></td>
+      <td><form id="{{ form }}" method="post" action="{{ url_for('change_user') }}"><input type="hidden" name="email" value="{{ person.email }}"><button>Save</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
 {% if can_start_new_season %}
 <section class="card"><details><summary>Start a new season</summary>
   <form method="post" action="{{ url_for('start_new_season') }}" data-confirm-form="Put this season away and start the new one?">
@@ -51,7 +62,5 @@
     <button>Start the season</button>
   </form></details>
 </section>
-{% endif %}
-{% if not is_open %}<form method="post" action="{{ url_for('sign_out') }}"><button class="quiet">Sign out</button></form>{% endif %}
 {% endif %}
 {% endblock %}

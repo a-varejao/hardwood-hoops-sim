@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link %}
+{% macro tab(text, value) %}<a href="{{ url_for('show_model', view=value) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
+{% macro impact(value, class="") %}<td class="{{ class }}">{{ "%+.1f" | format((value | round(1)) + 0.0) }}</td>{% endmacro %}
+{% block title %}Model{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Model</h1></div>
+<div class="switch">{{ tab("Impact", "impact") }}{{ tab("Play style", "style") }}</div>
+<section class="card">
+  <input type="search" placeholder="Find a player or team" aria-label="Find a player or team" data-filter="#players">
+  <div class="scroll"><table class="stats sortable ratings" id="players">
+    <thead>
+      {% if view == "style" %}
+      <tr class="groups"><td colspan="3"></td>{% for heading, rates in style_rates.items() %}<th colspan="{{ rates | length }}">{{ heading }}</th>{% endfor %}<th>Pace</th></tr>
+      <tr><th>Player</th><th>Team</th><th>Pos</th>{% for rates in style_rates.values() %}{% for name in rates %}<th {% if loop.first %}class="group-start"{% endif %}>{{ name }}</th>{% endfor %}{% endfor %}<th class="group-start">Sec</th></tr>
+      {% else %}
+      <tr class="groups"><td colspan="3"></td><th colspan="3">Blend</th><th colspan="3"><span class="tip" tabindex="0">Minutes<span role="tooltip">Role players shouldn't scale far past what their real-life role says they can handle.
+        Minutes over their best NBA average of the last three seasons: {% for limit, points in penalties.items() %}{{ limit }}+ is -{{ "%.2f" | format(points) }}{{ ", " if not loop.last else "." }}{% endfor %}</span></span></th><th colspan="3">Lineup Optimization</th></tr>
+      <tr><th>Player</th><th>Team</th><th>Pos</th>
+        <th class="group-start">Total</th><th>OFF</th><th>DEF</th>
+        <th class="group-start">NBA</th><th>Sim</th><th>Adj</th>
+        <th class="group-start"><span class="tip" tabindex="0">Provides Spacing<span role="tooltip">Threes made per 100 team chances<br>Yes: 3 or more<br>Some: 2 to 3, counts as half a shooter or more<br>No: under 2</span></span></th><th>On-ball</th><th>Creation</th></tr>
+      {% endif %}
+    </thead>
+    <tbody>
+    {% for player in players %}
+    {% set card = player.card %}
+    <tr><th>{{ card.name }}</th><td class="left">{% if player.team_id is not none %}{{ team_link(teams[player.team_id], short=True) }}{% endif %}</td><td>{{ player.position or "" }}</td>
+      {% if view == "style" %}
+      {% for rates in style_rates.values() %}{% for rate in rates.values() %}<td {% if loop.first %}class="group-start"{% endif %}>{{ "%.1f" | format(100 * card[rate]) }}</td>{% endfor %}{% endfor %}
+      <td class="group-start">{{ "%+.1f" | format(card.pace) }}</td>
+      {% else %}
+      {{ impact(player.blend | sum, "group-start") }}{{ impact(player.blend.offense) }}{{ impact(player.blend.defense) }}
+      {% for minutes in (card.real_minutes, player.sim_minutes) %}<td {% if loop.first %}class="group-start"{% endif %}>{{ "%.1f" | format(minutes) if minutes is not none else "–" }}</td>{% endfor %}
+      <td class="{{ 'falling' if player.minutes_adjustment else 'raw' }}">{{ "%.2f" | format(player.minutes_adjustment) if player.minutes_adjustment else 0 }}</td>
+      <td class="group-start">{{ card.spacing_tier }}</td><td>{{ "%.1f" | format(100 * card.on_ball) }}</td><td>{{ "%.1f" | format(100 * card.creation) }}</td>
+      {% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

@@ -3,10 +3,11 @@ import random
 from bisect import bisect_left
 from typing import NamedTuple
 
-from .enums import ChanceStart, ShotType
+from .enums import ChanceStart, LatePlan, ShotType
+from .late_game import choose_late_plan
 from .matchup import BallUser, Matchup, clamp
-from .possession_model import (AND_ONE_ON_THREE, FAST_BREAK_QUALITY, FAST_BREAK_SECONDS, FAST_BREAK_STARTS, POINTS, SHOT_CLOCK,
-                               PossessionModel)
+from .possession_model import (AND_ONE_ON_THREE, FAST_BREAK_QUALITY, FAST_BREAK_SECONDS, FAST_BREAK_STARTS, POINTS,
+                               SECOND_CHANCE_SHOT_CLOCK, SHOT_CLOCK, PossessionModel)
 from .substitutions import CLOSING_SECONDS, FOUL_LIMIT, choose_lineup
 from .team import Team
 from .team_game import PlayerGame, TeamGame
@@ -21,7 +22,16 @@ PLAYOFF_DEFENSE = 0.026
 
 RUSHED_QUALITY = -0.35
 BUZZER_SHOT = 0.6
+BUZZER_SECONDS = 3
 SUBSTITUTION_SECONDS = 200
+PLANNED_SHOT_QUALITY = -0.35
+
+NEED_THREE_SHARES = (0.2, 0.15, 0.65)
+HURRY_TEMPO, ONE_SCORE_TEMPO = 0.4, 0.65
+FOUL_SECONDS = 4
+GIVE_UP_FROM, GIVE_UP_TO = 5.5, 10.5
+CHASING_SHOT_QUALITY = -0.15
+LAST_SHOT_SECONDS, BEHIND_SHOT_SECONDS = 2.5, 8
 
 SHOT_NAMES = {ShotType.RIM: "shot at the rim", ShotType.MID_RANGE: "mid-range jumper", ShotType.THREE: "three"}
 
@@ -48,6 +58,7 @@ class Game:
         self.rng = random.Random(seed)
         self.random = self.rng.random
         self.period = 0
+        self.most_fouling = GIVE_UP_FROM + (GIVE_UP_TO - GIVE_UP_FROM) * self.random()
         self.clock = 0.0
         self.elapsed = 0.0
 
@@ -134,18 +145,30 @@ class Game:
         return ChanceStart.DEAD_BALL
 
     def play_chance(self, start: ChanceStart, restarted: bool) -> ChanceStart | None:
+        lead = self.offense.points - self.defense.points
+        plan = choose_late_plan(self.period, self.clock, lead, start, self.most_fouling)
+        if plan == LatePlan.GET_FOULED:
+            return self.play_late_foul()
+        if plan == LatePlan.RUN_OUT:
+            self.clock = 0.0
+            self.log("Time runs out with the lead")
+            return ChanceStart.DEAD_BALL
+
         times = self.model.time_tables[start]
         usual_seconds = times[int(self.random() * len(times))]
-        fast_break = usual_seconds < FAST_BREAK_SECONDS and start in FAST_BREAK_STARTS
+        fast_break = usual_seconds < FAST_BREAK_SECONDS and start in FAST_BREAK_STARTS and plan != LatePlan.RUN_CLOCK
         seconds = min(SHOT_CLOCK, usual_seconds * (0.5 if restarted else 1.0) * self.tempo * self.matchup.tempo)
+        if not fast_break:
+            seconds = self.get_late_seconds(plan, start, lead, seconds)
         floor_foul = self.random() < self.matchup.floor_foul
         if floor_foul and not restarted:
             seconds *= 0.5
 
+        has_shot_clock = self.clock > SHOT_CLOCK
         rushed = seconds >= self.clock
         if rushed:
             seconds = self.clock
-            if self.random() > BUZZER_SHOT:
+            if self.random() > BUZZER_SHOT * min(1.0, self.clock / BUZZER_SECONDS):
                 self.clock = 0.0
                 self.log("Time expires before a shot")
                 return ChanceStart.DEAD_BALL
@@ -153,12 +176,12 @@ class Game:
 
         if floor_foul and not rushed:
             return self.play_floor_foul()
-        if self.random() < self.model.shot_clock_violation:
+        if has_shot_clock and self.random() < self.model.shot_clock_violation:
             self.offense.stats.shot_clock_violations += 1
             self.log("Shot clock violation")
             return ChanceStart.DEAD_BALL
 
-        player, user = self.choose_ball_user()
+        player, user = self.choose_shooter() if plan == LatePlan.NEED_THREE else self.choose_ball_user()
         roll = self.random()
         if roll < user.live_turnover:
             return self.play_live_turnover(player)
@@ -170,10 +193,33 @@ class Game:
         if roll < user.live_turnover + user.dead_turnover + user.fouled_on_two + user.fouled_on_three:
             return self.play_shooting_foul(player, user, 3)
 
-        lead = clamp(self.offense.points - self.defense.points, -25, 25)
         quality = (self.model.start_quality[start] + (FAST_BREAK_QUALITY if fast_break else 0)
-                   + (RUSHED_QUALITY if rushed else 0) - (PLAYOFF_DEFENSE if self.playoffs else 0) - LEAD_DRAG * lead)
+                   + (RUSHED_QUALITY if rushed else 0)
+                   + self.get_late_quality(plan, lead, fast_break) - (PLAYOFF_DEFENSE if self.playoffs else 0) - LEAD_DRAG * clamp(lead, -25, 25))
         return self.play_shot(player, user, quality, fast_break)
+
+    def get_late_seconds(self, plan: LatePlan | None, start: ChanceStart, lead: int, seconds: float) -> float:
+        if plan == LatePlan.RUN_CLOCK:
+            shot_clock = SECOND_CHANCE_SHOT_CLOCK if start == ChanceStart.OFFENSIVE_REBOUND else SHOT_CLOCK
+            return shot_clock - 1 - 5 * self.random()
+        if plan == LatePlan.LAST_SHOT:
+            left = self.random() * (LAST_SHOT_SECONDS if lead == 0 else BEHIND_SHOT_SECONDS)
+            return max(self.clock - left, 0.5 * self.clock)
+        if plan == LatePlan.HURRY and lead >= -3:
+            return seconds * ONE_SCORE_TEMPO
+        return seconds * HURRY_TEMPO if plan in (LatePlan.HURRY, LatePlan.NEED_THREE) else seconds
+
+    def get_late_quality(self, plan: LatePlan | None, lead: int, fast_break: bool) -> float:
+        if plan == LatePlan.NEED_THREE:
+            return PLANNED_SHOT_QUALITY if lead == -3 else CHASING_SHOT_QUALITY
+        return PLANNED_SHOT_QUALITY if plan == LatePlan.LAST_SHOT and not fast_break else 0.0
+
+    def play_late_foul(self) -> ChanceStart | None:
+        self.clock = max(0.0, self.clock - 0.5 - FOUL_SECONDS * self.random())
+        if self.clock == 0:
+            self.log("Time runs out with the lead")
+            return ChanceStart.DEAD_BALL
+        return self.play_floor_foul()
 
     def play_live_turnover(self, player: PlayerGame) -> ChanceStart:
         stealer = self.pick(self.defense.lineup, self.matchup.steals)
@@ -279,6 +325,12 @@ class Game:
         i = min(4, bisect_left(self.matchup.usage_cutoffs, self.random()))
         return self.offense.lineup[i], self.matchup.ball_users[i]
 
+    def choose_shooter(self) -> tuple[PlayerGame, BallUser]:
+        users = self.matchup.ball_users
+        player = self.pick(self.offense.lineup, [user.usage_share * user.shot_shares[2] * user.make_pcts[2] for user in users])
+        user = users[self.offense.lineup.index(player)]
+        return player, user._replace(shot_shares=NEED_THREE_SHARES, fouled_on_two=user.fouled_on_two * (1 - NEED_THREE_SHARES[2]))
+
     def pick(self, lineup: tuple[PlayerGame, ...], weights: list[float]) -> PlayerGame:
         roll = self.random() * sum(weights)
         for player, weight in zip(lineup, weights):
@@ -317,7 +369,7 @@ class Game:
         lineups = (self.offense.lineup, self.defense.lineup)
         if lineups not in self.matchups:
             home_edge = self.home_edge if self.offense is self.home else -self.home_edge
-            self.matchups[lineups] = Matchup(self.model, *([player.card for player in lineup] for lineup in lineups), home_edge)
+            self.matchups[lineups] = Matchup(self.model, *([player.card for player in lineup] for lineup in lineups), home_edge, self.playoffs)
         return self.matchups[lineups]
 
     def log(self, text: str, team: TeamGame | None = None) -> None:

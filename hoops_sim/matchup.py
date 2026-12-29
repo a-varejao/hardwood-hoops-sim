@@ -8,13 +8,14 @@ STEALS_POWER = 1.24
 FOULS_POWER = 0.62
 OFFENSIVE_REBOUNDING_POWER = 1.10
 DEFENSIVE_REBOUNDING_POWER = 0.70
-SPACING_TWO_PCT = 0.015
+SPACING_TWO_PCT = 0.013
 
 OWN_SHOT_SHARE = 0.25
 PASSING_POWER = 2.0
 
 CROWDED_TWO_PCT = 0.03
 MOST_NON_SHOOTERS = 2
+PLAYOFF_CROWDING = 1.5
 FEWEST_CREATED = 0.12
 NO_CREATOR = 1.4
 RIM_PCT_PER_BLOCK, MID_RANGE_PCT_PER_BLOCK = 1.3, 0.6
@@ -50,7 +51,7 @@ class BallUser(NamedTuple):
 
 
 class Matchup:
-    def __init__(self, model, offense: list[PlayerCard], defense: list[PlayerCard], home_edge: float = 0.0):
+    def __init__(self, model, offense: list[PlayerCard], defense: list[PlayerCard], home_edge: float = 0.0, playoffs: bool = False):
         average = model.average_player
 
         def compare(players, rate):
@@ -66,7 +67,7 @@ class Matchup:
         blocks = compare(defense, "blocks")
         extra_blocks = sum(p.blocks for p in defense) - 5 * average.blocks
 
-        spacing = get_spacing_change(5 * average.spacing - sum(p.spacing for p in offense))
+        spacing = get_spacing_change(5 * average.spacing - sum(p.spacing for p in offense), playoffs)
 
         total_usage = sum(p.usage for p in offense)
         self.ball_users = []
@@ -124,8 +125,9 @@ def get_creation_change(offense: list[PlayerCard]) -> float:
     return -NO_CREATOR * missing
 
 
-def get_spacing_change(non_shooters: float) -> float:
-    return -SPACING_TWO_PCT * non_shooters - CROWDED_TWO_PCT * max(0.0, non_shooters - MOST_NON_SHOOTERS)
+def get_spacing_change(non_shooters: float, playoffs: bool = False) -> float:
+    crowding = CROWDED_TWO_PCT * (PLAYOFF_CROWDING if playoffs else 1)
+    return -SPACING_TWO_PCT * non_shooters - crowding * max(0.0, non_shooters - MOST_NON_SHOOTERS)
 
 
 def scale_odds(pct: float, factor: float) -> float:

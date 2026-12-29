@@ -15,8 +15,8 @@ def choose_lineup(team: TeamGame, period: int, clock: float, elapsed: float, mar
     if period_start and period in (1, 3) and all(player in available for player in team.starters):
         return team.in_roster_order(team.starters)
     closing = period >= 4 and clock <= CLOSING_SECONDS and abs(margin) <= CLOSE_GAME
-    if closing and all(player in available for player in team.closers):
-        return team.in_roster_order(team.closers)
+    if closing and all(player in available for player in team.starters):
+        return team.in_roster_order(team.starters)
     if period == 4 and abs(margin) >= SAFE_LEAD + clock / 60:
         bench = [player for player in available if player not in team.starters]
         available = bench if len(bench) >= 5 else available

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% set main_class = "wide" %}
+{% from "parts.html" import copy_text %}
+{% from "team_parts.html" import terms %}
+{% block title %}Trade Tool{% endblock %}
+{% macro millions(salary) %}<td {% if salary and salary.option %}class="{{ salary.option }}"{% endif %}>{% if salary %}${{ "%.1f" | format(salary.amount / 1000000) }}M{% endif %}</td>{% endmacro %}
+{% block content %}
+{% set team_ids = trade.sides | map(attribute="team_id") | list if trade else [] %}
+<div class="row"><h1>Trade Tool</h1>
+  {% if trade and team_ids | length < most_teams %}<button form="trade" name="{{ "abcd"[team_ids | length] }}" value="{{ (teams.values() | sort(attribute="name") | rejectattr("team_id", "in", team_ids) | first).team_id }}">Add team</button>{% endif %}</div>
+{% if trade is none %}<p>The cap sheets couldn't be read. Try again in a minute.</p>
+{% else %}
+<form class="trade" id="trade" method="get" data-trade>
+  {% for side in trade.sides %}
+  {% set letter, others = "abcd"[loop.index0], trade.sides | rejectattr("team_id", "eq", side.team_id) | list %}
+  <section class="card">
+    <div class="row"><select name="{{ letter }}" aria-label="Team {{ loop.index }}" data-submit>{% for team in teams.values() | sort(attribute="name") if team.team_id == side.team_id or team.team_id not in team_ids %}<option value="{{ team.team_id }}" {% if team.team_id == side.team_id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}</select>
+      {% if loop.index > 2 %}<button name="remove" value="{{ letter }}">Remove</button>{% endif %}</div>
+    <div class="scroll"><table class="stats tight">
+      <thead><tr><th>Sends</th>{% for season in side.sheet.seasons %}<th>{{ season }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for asset in side.assets %}
+        <tr {% if asset.contract and not asset.is_player %}class="dead"{% endif %}><th {% if asset.pick %}colspan="{{ side.sheet.seasons | length + 1 }}"{% endif %}>
+          <label><input type="checkbox" name="send-{{ letter }}" value="{{ asset.key }}" {% if asset in side.sent %}checked{% endif %}>
+            {% if asset.pick %}{{ asset.pick.year }} {{ teams[asset.pick.team_id].abbrev }} {{ "1st" if asset.pick.round == 1 else "2nd" }} {{ terms(asset.pick) }}
+            {% else %}{{ asset.contract.name }}{% if asset.contract.is_injured %} <small>IR</small>{% endif %}{% endif %}</label>
+          {% if asset.can_have_terms %}
+          <select name="terms-{{ asset.key }}" aria-label="Terms" {% if asset not in side.sent %}disabled{% endif %}>
+            <option value="">Unprotected</option>
+            {% for top in protections %}<option value="top-{{ top }}" {% if asset.protection == top %}selected{% endif %}>Top {{ top }} protected</option>{% endfor %}
+            {% for other in others %}{% for theirs in other.assets if theirs.can_have_terms and theirs.pick.year == asset.pick.year %}<option value="swap-{{ theirs.key }}" {% if asset.swap_for == theirs.pick %}selected{% endif %}>Swap with {{ theirs.pick.year }} {{ teams[theirs.pick.team_id].abbrev }} 1st</option>{% endfor %}{% endfor %}
+          </select>{% endif %}
+          {% if others | length > 1 %}<select name="to-{{ letter }}-{{ asset.key }}" class="to" aria-label="To" {% if asset not in side.sent %}disabled{% endif %}>{% for other in trade.sides if other is not sameas side %}<option value="{{ "abcd"[trade.sides.index(other)] }}" {% if asset.new_team_id == other.team_id %}selected{% endif %}>to {{ teams[other.team_id].abbrev }}</option>{% endfor %}</select>{% endif %}</th>
+          {% if asset.contract %}{% for salary in asset.contract.salaries %}{{ millions(salary) }}{% endfor %}{% endif %}</tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endfor %}
+  <section class="card" id="trade-result" aria-live="polite">
+    {% if trade.is_empty %}<h2>Pick what each team sends</h2>
+    {% else %}
+    <h2 class="{{ 'rising' if trade.is_valid else 'falling' }}">{{ "Valid trade" if trade.is_valid else "Not a valid trade" }}</h2>
+    {% for side in trade.sides %}
+    <h3>{{ teams[side.team_id].name }}</h3>
+    <ul class="checks">{% for check in trade.checks[loop.index0] %}<li class="{{ {true: 'pass', false: 'fail', none: 'warn'}[check.is_ok] }}">{{ check.text }}</li>{% endfor %}</ul>
+    {% endfor %}
+    <small>Not checked: recent signings and new GMs</small>
+    <div class="row">{{ copy_text("Copy offer", post.get_offer()) }}{{ copy_text("Copy trade post", post.get_post()) }}{{ copy_text("Copy title", post.get_title()) }}</div>
+    <pre>{{ post.get_offer() }}</pre>
+    {% endif %}
+  </section>
+</form>
+{% endif %}
+{% endblock %}
