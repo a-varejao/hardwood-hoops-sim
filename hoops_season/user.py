@@ -13,5 +13,9 @@ class User:
     team_id: int | None = None
 
     @property
+    def is_new(self) -> bool:
+        return not self.name or self.team_id is None
+
+    @property
     def is_admin(self) -> bool:
         return not ADMIN_ROLES.isdisjoint(self.roles)

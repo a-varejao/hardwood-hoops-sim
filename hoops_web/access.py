@@ -44,7 +44,7 @@ class Access:
         email = person.get("email", "").lower()
         if not email or not person.get("email_verified"):
             return False
-        self.store.add_user(email, person.get("name") or email)
+        self.store.add_user(email)
         session["email"], session.permanent = email, True
         return True
 

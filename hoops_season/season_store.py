@@ -109,9 +109,12 @@ class SeasonStore:
     def get_user(self, email: str) -> User | None:
         return next((user for user in self.get_users() if user.email == email), None)
 
-    def add_user(self, email: str, name: str) -> None:
+    def add_user(self, email: str) -> None:
         self._execute("INSERT INTO users (email, name, role, joined_at) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING",
-                      [(email, name, "", get_time())])
+                      [(email, "", "", get_time())])
+
+    def add_name(self, email: str, name: str) -> None:
+        self._execute("UPDATE users SET name = ? WHERE email = ? AND name = ''", [(name, email)])
 
     def change_user(self, email: str, name: str, roles: set[Role], team_id: int | None) -> None:
         self._execute("UPDATE users SET name = ?, role = ?, team_id = ? WHERE email = ?", [(name, ",".join(sorted(roles)), team_id, email)])

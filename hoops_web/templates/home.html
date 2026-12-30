@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% set main_class = "wide" if not user or user.team_id is not none %}
+{% set main_class = "wide" if not user or not user.is_new %}
 {% from "parts.html" import result_row, upcoming_row %}
 {% from "team_parts.html" import cap_sheet, draft_picks, four_factors, team_ratings, view_tabs %}
 {% macro rate(player, stat) %}{% set value = player.get_rate(stat, per) %}<td>{{ "%.1f" | format(value) if value is not none else "–" }}</td>{% endmacro %}
@@ -7,12 +7,13 @@
 {% macro tab(text, value) %}<a href="{{ url_for('home', team=team_id, per=value) }}" {% if per == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
 {% block title %}Home{% endblock %}
 {% block content %}
-{% if user and user.team_id is none %}
-<section class="card narrow"><h2>Pick your team</h2>
-  <form class="row" method="post" action="{{ url_for('pick_team') }}" data-confirm-form="You can only pick once. After that, a commissioner has to change it.">
-    <select name="team_id" aria-label="Team" required><option value="">Open teams</option>
-      {% for team in get_open_teams() %}<option value="{{ team.team_id }}">{{ team.name }}</option>{% endfor %}</select>
-    <button class="main">Pick</button>
+{% if user and user.is_new %}
+<section class="card narrow"><h2>{{ "Pick your team" if user.name else "Welcome" }}</h2>
+  <form class="row" method="post" action="{{ url_for('join') }}" data-confirm-form="You can only do this once. After that, a commissioner has to change it.">
+    {% if not user.name %}<input name="name" placeholder="Forum name" aria-label="Forum name" maxlength="{{ most_name_letters }}" required>{% endif %}
+    {% if user.team_id is none %}<select name="team_id" aria-label="Team" required><option value="">Open teams</option>
+      {% for team in get_open_teams() %}<option value="{{ team.team_id }}">{{ team.name }}</option>{% endfor %}</select>{% endif %}
+    <button class="main">Save</button>
   </form></section>
 {% else %}
 {% if not user %}<a class="button main big narrow" href="{{ url_for('sign_in', next=request.path) }}">Sign in</a>{% endif %}

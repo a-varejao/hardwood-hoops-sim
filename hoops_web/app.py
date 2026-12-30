@@ -160,8 +160,8 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     def home():
         if not google_client_id:
             return redirect(url_for("show_day"))
-        if access.user and access.user.team_id is None:
-            return render_template("home.html", get_open_teams=get_open_teams)
+        if access.user and access.user.is_new:
+            return render_template("home.html", get_open_teams=get_open_teams, most_name_letters=MOST_NAME_LETTERS)
         season, team_id = seasons.get_season(), request.args.get("team", type=int)
         if team_id not in season.teams:
             team_id = access.user.team_id if access.user else min(season.teams, key=lambda team_id: seasons.data.teams[team_id]["name"])
@@ -203,15 +203,21 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         taken = {user.team_id for user in access.get_users()}
         return sorted((team for team_id, team in seasons.data.teams.items() if team_id not in taken), key=lambda team: team["name"])
 
-    @app.post("/my-team")
-    def pick_team():
+    @app.post("/join")
+    def join():
         if not access.user:
             abort(403)
-        team_id = request.form.get("team_id", type=int)
+        name, team_id = get_name(), request.form.get("team_id", type=int)
+        if not name and not access.user.name:
+            flash("Enter your forum name.")
+            return redirect(url_for("home"))
+        store.add_name(access.user.email, name)
+        if access.user.team_id is not None:
+            return redirect(url_for("home"))
         if team_id not in seasons.data.teams:
             abort(404)
         if not store.claim_team(access.user.email, team_id):
-            flash("That team is taken, or you already have one.")
+            flash("That team is taken.")
         return redirect(url_for("home"))
 
     @app.get("/game/<day>/<key>")
@@ -429,9 +435,9 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     def change_user():
         user = store.get_user(request.form.get("email", "")) or abort(404)
         team_id = request.form.get("team_id", type=int)
-        name = request.form.get("name", "").strip()[:MOST_NAME_LETTERS] or user.name
+        name = get_name() or user.name
         store.change_user(user.email, name, {role for role in Role if role in request.form.getlist("role")}, team_id if team_id in seasons.data.teams else None)
-        flash(f"{name} is saved.")
+        flash(f"{name or user.email} is saved.")
         return redirect(url_for("commissioner", _anchor="users"))
 
     @app.route("/sign-in", methods=["GET", "POST"])
@@ -439,7 +445,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         if request.method == "POST" and not access.sign_in(request.form.get("credential", "")):
             flash("Google couldn't confirm that account. Try again.")
         elif request.method == "POST" or access.user:
-            return redirect(get_next_page())
+            return redirect(get_next_page() if access.user.name else url_for("home"))
         return render_template("sign_in.html", google_client_id=google_client_id)
 
     @app.post("/sign-out")
@@ -479,6 +485,10 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
 def find_game(season: Season, day: str, key: str) -> PlayedGame:
     played = season.days.get(day) or abort(404)
     return next((game for game in played.games if game.key == key), None) or abort(404)
+
+
+def get_name() -> str:
+    return request.form.get("name", "").strip()[:MOST_NAME_LETTERS]
 
 
 def get_next_page() -> str:
