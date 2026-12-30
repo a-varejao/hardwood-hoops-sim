@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% set main_class = "wide" if not user or user.team_id is not none %}
 {% from "parts.html" import result_row, upcoming_row %}
-{% from "team_parts.html" import cap_sheet, draft_picks, view_tabs %}
+{% from "team_parts.html" import cap_sheet, draft_picks, four_factors, team_ratings, view_tabs %}
 {% macro rate(player, stat) %}{% set value = player.get_rate(stat, per) %}<td>{{ "%.1f" | format(value) if value is not none else "–" }}</td>{% endmacro %}
 {% macro percent(value, attempts) %}<td>{{ "%.1f" | format(value) if attempts else "–" }}</td>{% endmacro %}
 {% macro tab(text, value) %}<a href="{{ url_for('home', team=team_id, per=value) }}" {% if per == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
@@ -17,7 +17,9 @@
 {% else %}
 {% if not user %}<a class="button main big narrow" href="{{ url_for('sign_in', next=request.path) }}">Sign in</a>{% endif %}
 {% set record = season.get_standings().records[team_id] %}
-<div class="page-head"><div class="row"><img src="{{ teams[team_id].logo }}" alt="" height="80"><div><h1>{{ teams[team_id].name }}</h1><p>{{ record.wins }}–{{ record.losses }}</p></div></div>
+{% set factors = season.get_four_factors() %}
+<div class="page-head"><div class="row"><img src="{{ teams[team_id].logo }}" alt="" height="80"><div><h1>{{ teams[team_id].name }}</h1><p>{{ record.wins }}–{{ record.losses }}{{ team_ratings(factors, team_id) }}</p></div></div>
+  {{ four_factors(factors, team_id) }}
   <form method="get"><input type="hidden" name="per" value="{{ per }}"><input type="hidden" name="view" value="{{ view }}">
     <select name="team" aria-label="Team" data-submit>{% for team in teams.values() | sort(attribute="name") %}<option value="{{ team.team_id }}" {% if team.team_id == team_id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}</select>
   </form>

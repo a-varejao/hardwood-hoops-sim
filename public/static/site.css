@@ -30,6 +30,16 @@ nav a[aria-current] { background: var(--raised); color: var(--text); }
 
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px 24px; }
 .page-head p, .muted, small { color: var(--muted); }
+.team-rating { margin-left: 14px; white-space: nowrap; }
+.team-rating small { font-size: inherit; }
+.factors { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.factors :is(th, td) { padding: 2px 12px; white-space: nowrap; text-align: center; font-weight: 600; line-height: 1.25; }
+.factors th { color: var(--muted); font-size: .82rem; font-weight: 400; }
+.factors tbody th { text-align: right; padding-left: 0; }
+.factors tbody tr + tr > * { border-top: 1px solid var(--line); }
+.factors small { margin-left: 5px; font-weight: 400; }
+.top { color: #5cb874; }
+.bottom { color: var(--danger); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
 form.card.row, .card > .row { display: flex; }
@@ -76,7 +86,7 @@ summary { cursor: pointer; font-weight: 600; }
 table.stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 .stats th, .stats td { padding: 6px 9px; text-align: right; white-space: nowrap; border-bottom: 1px solid #262626; font-weight: 400; }
 .stats thead th { color: var(--muted); font-size: .82rem; }
-.stats th:first-child, .stats tbody th, .stats td.left, .standings th:nth-child(2), #players thead th:nth-child(2) { text-align: left; }
+.stats th:first-child, .stats tbody th, .stats td.left, .standings th:nth-child(2), .stats .rank + th, #players thead th:is(:nth-child(2), :nth-child(3)) { text-align: left; }
 .stats tbody th { font-weight: 600; }
 .stats tfoot td, .stats tfoot th { border-bottom: 0; color: var(--muted); }
 .stats .bench-start > * { border-top: 2px solid var(--line); }
@@ -105,7 +115,7 @@ table.stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabu
 .draft :is(th, td):nth-child(even), .draft [colspan] { border-left: 1px solid var(--line); }
 .live { color: var(--accent); font-weight: 600; }
 .stats .rank { width: 1%; color: var(--muted); }
-.stats .rank + th small { display: block; font-weight: 400; }
+.stats td.rank + th small { display: block; font-weight: 400; }
 .leaders h3 { margin: 0; }
 .users .row { flex-wrap: nowrap; }
 .users :is(th, td) { text-align: left; }
@@ -166,6 +176,9 @@ dialog input[type=number] { width: 80px; }
 }
 @media (max-width: 760px) {
   h1 { font-size: 1.4rem; }
+  .factors { width: 100%; }
+  .factors :is(th, td) { padding-inline: 4px; }
+  .factors small { display: block; margin: 0; }
   .score-board strong { font-size: 2.2rem; }
   .plays th, .plays td { padding: 6px 4px; }
 }

@@ -3,11 +3,12 @@ import random
 from bisect import bisect_left
 from typing import NamedTuple
 
-from .enums import ChanceStart, LatePlan, ShotType
+from .enums import ChanceStart, LatePlan, ShotStyle, ShotType
 from .late_game import choose_late_plan
 from .matchup import BallUser, Matchup, clamp
 from .possession_model import (AND_ONE_ON_THREE, FAST_BREAK_QUALITY, FAST_BREAK_SECONDS, FAST_BREAK_STARTS, POINTS,
                                SECOND_CHANCE_SHOT_CLOCK, SHOT_CLOCK, PossessionModel)
+from .shot_styler import ShotStyler
 from .substitutions import CLOSING_SECONDS, FOUL_LIMIT, choose_lineup
 from .team import Team
 from .team_game import PlayerGame, TeamGame
@@ -33,7 +34,7 @@ GIVE_UP_FROM, GIVE_UP_TO = 5.5, 10.5
 CHASING_SHOT_QUALITY = -0.15
 LAST_SHOT_SECONDS, BEHIND_SHOT_SECONDS = 2.5, 8
 
-SHOT_NAMES = {ShotType.RIM: "shot at the rim", ShotType.MID_RANGE: "mid-range jumper", ShotType.THREE: "three"}
+PUTBACK_SECONDS = 5
 
 
 class Play(NamedTuple):
@@ -57,6 +58,8 @@ class Game:
         self.matchups = {}
         self.rng = random.Random(seed)
         self.random = self.rng.random
+        self.shot_styler = ShotStyler(seed)
+        self.offensive_rebounder = None
         self.period = 0
         self.most_fouling = GIVE_UP_FROM + (GIVE_UP_TO - GIVE_UP_FROM) * self.random()
         self.clock = 0.0
@@ -106,6 +109,7 @@ class Game:
         offense = self.offense
         self.matchup = self.get_matchup()
         self.had_fast_break = False
+        self.offensive_rebounder = None
         clock_before, points_before = self.clock, offense.points
 
         self.check_technical_foul()
@@ -135,6 +139,7 @@ class Game:
 
             if ending is None:
                 restarted = True
+                self.offensive_rebounder = None
                 start = start if start == ChanceStart.OFFENSIVE_REBOUND else ChanceStart.DEAD_BALL
             elif ending == ChanceStart.OFFENSIVE_REBOUND:
                 restarted = False
@@ -173,6 +178,8 @@ class Game:
                 self.log("Time expires before a shot")
                 return ChanceStart.DEAD_BALL
         self.clock -= seconds
+        if seconds > PUTBACK_SECONDS:
+            self.offensive_rebounder = None
 
         if floor_foul and not rushed:
             return self.play_floor_foul()
@@ -254,14 +261,11 @@ class Game:
         roll = self.random()
         shot = rim if roll < rim.share else mid_range if roll < rim.share + mid_range.share else three
         is_three = shot.shot_type == ShotType.THREE
-        shot_name = SHOT_NAMES[shot.shot_type]
-        if fast_break:
-            shot_name = "fast-break layup" if shot.shot_type == ShotType.RIM else f"fast-break {shot_name}"
 
         player.box.fga += 1
         player.box.tpa += is_three
         if self.random() >= shot.make_pct:
-            return self.play_miss(player, shot.shot_type, shot_name)
+            return self.play_miss(player, shot.shot_type, fast_break)
 
         player.box.fgm += 1
         player.box.tpm += is_three
@@ -272,7 +276,7 @@ class Game:
             passer = self.pick(self.offense.lineup, passing)
             passer.box.ast += 1
             assist = f" ({passer.name} assists)"
-        self.log(f"{player.name} makes a {shot_name}{assist}")
+        self.log(f"{player.name} makes {self.get_shot_name(player, shot.shot_type, True, assist != '', fast_break)}{assist}")
 
         if self.random() < (AND_ONE_ON_THREE if is_three else user.and_one):
             fouler = self.call_foul(self.matchup.shooting_fouls)
@@ -280,14 +284,19 @@ class Game:
             return self.play_free_throws(player, user, 1)
         return ChanceStart.MADE_SHOT
 
-    def play_miss(self, player: PlayerGame, shot_type: ShotType, shot_name: str) -> ChanceStart:
+    def play_miss(self, player: PlayerGame, shot_type: ShotType, fast_break: bool) -> ChanceStart:
         block = ""
         if self.random() < self.matchup.blocked_share[shot_type]:
             blocker = self.pick(self.defense.lineup, self.matchup.blocks)
             blocker.box.blk += 1
             block = f", blocked by {blocker.name}"
-        self.log(f"{player.name} misses a {shot_name}{block}")
+        self.log(f"{player.name} misses {self.get_shot_name(player, shot_type, False, False, fast_break)}{block}")
         return self.play_rebound(shot_type)
+
+    def get_shot_name(self, player: PlayerGame, shot_type: ShotType, made: bool, assisted: bool, fast_break: bool) -> str:
+        is_putback = player is self.offensive_rebounder and not assisted
+        style = self.shot_styler.get_style(player.card, shot_type, made, assisted, fast_break, is_putback)
+        return f"a fast-break {style}" if fast_break else f"{'an' if style == ShotStyle.ALLEY_OOP else 'a'} {style}"
 
     def play_free_throws(self, player: PlayerGame, user: BallUser, shots: int) -> ChanceStart:
         made = [self.shoot_free_throw(player, user) for _ in range(shots)]
@@ -297,11 +306,13 @@ class Game:
     def play_rebound(self, shot_type: ShotType) -> ChanceStart:
         if self.random() < self.matchup.offensive_rebound_pct[shot_type]:
             if self.random() < TEAM_OFFENSIVE_REBOUND:
+                self.offensive_rebounder = None
                 self.offense.stats.team_offensive_rebounds += 1
                 self.log(f"Offensive rebound, {self.offense.name} keep it")
             else:
                 rebounder = self.pick(self.offense.lineup, self.matchup.offensive_rebounding)
                 rebounder.box.orb += 1
+                self.offensive_rebounder = rebounder
                 self.log(f"Offensive rebound by {rebounder.name}")
             return ChanceStart.OFFENSIVE_REBOUND
 

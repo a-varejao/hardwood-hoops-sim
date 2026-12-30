@@ -4,6 +4,20 @@
 <div class="switch">{% for value, text in (("stats", "Stats"), ("cap", "Cap sheet"), ("draft", "Draft picks")) %}<a href="{{ url_for(endpoint, view=value, **kwargs) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}</div>
 {%- endmacro %}
 
+{% macro rank(ranked) %}<small class="{{ "top" if ranked.rank <= 10 else "bottom" if ranked.rank > 20 }}">{{ ranked.rank | ordinal }}</small>{% endmacro %}
+
+{% macro team_ratings(factors, team_id) %}{% for name, ranked in factors.get_ratings(team_id).items() %}<span class="team-rating" title="{{ ("%+.1f" if name == "Net" else "%.1f") | format(ranked.value) }} per 100 possessions">{{ name }} {{ rank(ranked) }}</span>{% endfor %}{% endmacro %}
+
+{% macro four_factors(factors, team_id) %}
+{% set rows = factors.get_rows(team_id) %}
+{% if rows %}<table class="factors">
+  <thead><tr><td></td>{% for factor in rows["For"] %}<th>{{ factor }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for name, values in rows.items() %}<tr><th>{{ name }}</th>
+    {% for ranked in values.values() %}<td>{% if ranked %}{{ "%.1f" | format(ranked.value) }}{{ rank(ranked) }}{% else %}–{% endif %}</td>{% endfor %}</tr>
+  {% endfor %}</tbody>
+</table>{% endif %}
+{% endmacro %}
+
 {% macro money(amount) %}{% if amount is not none %}{{ "−" if amount < 0 }}${{ "{:,}".format(amount | abs) }}{% endif %}{% endmacro %}
 
 {% macro cap_sheet(sheet) %}

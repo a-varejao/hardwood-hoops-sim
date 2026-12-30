@@ -7,16 +7,16 @@ from pathlib import Path
 from flask import Flask, Response, abort, flash, redirect, render_template, request, url_for
 
 from hoops_season.cap_sheet import CapSheet
-from hoops_season.commentary import Commentary, PeriodStory
+from hoops_season.commentary import Commentary, PeriodStory, get_ordinal
 from hoops_season.draft_pick import DraftPick
 from hoops_season.enums import Per, Role, Source, Stage
 from hoops_season.forum_posts import ForumPosts, format_pct, get_thread_title
 from hoops_season.history_service import CHAMPION_AWARD, Award, HistoryService
 from hoops_season.league_games import PlayedGame
 from hoops_season.league_office import LeagueOffice
-from hoops_season.player_inputs import STYLE_RATES, get_player_inputs
+from hoops_season.player_inputs import STYLE_RATES, get_player_inputs, get_stock_watch
 from hoops_season.record_book import RecordBook, get_season_leaders
-from hoops_season.rating_service import HIGHEST_RATING, LOWEST_RATING, MOST_POINTS_APART, RatedPlayer, RatingService
+from hoops_season.rating_service import HIGHEST_RATING, LOWEST_RATING, RatedPlayer, RatingService
 from hoops_season.schedule_reader import read_schedule
 from hoops_season.season import Season
 from hoops_season.season_service import SeasonOverError, SeasonService
@@ -29,7 +29,6 @@ from hoops_season.trade_post import TradePost
 from hoops_sim.game import Play
 from hoops_sim.league_data import IMPACT_FILES
 from hoops_sim.minutes_penalty import PENALTIES
-from hoops_sim.rating import RATING_PER_IMPACT
 
 from .access import Access, admin_only, refuse_other_sites
 from .daily_update import DailyUpdate
@@ -62,7 +61,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     app.secret_key = store.get_secret("cookie-secret").encode()
     app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=store.is_postgres, PERMANENT_SESSION_LIFETIME=timedelta(days=180),
                       MAX_CONTENT_LENGTH=4_400_000)
-    app.jinja_env.filters.update(title_date=get_thread_title, long_date=format_long_date, short_date=format_short_date, pct=format_pct)
+    app.jinja_env.filters.update(title_date=get_thread_title, long_date=format_long_date, short_date=format_short_date, pct=format_pct, ordinal=get_ordinal)
     app.before_request(refuse_other_sites)
 
     def tell_game(game: PlayedGame, plays: list[Play]) -> list[PeriodStory]:
@@ -94,6 +93,17 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
             app.logger.exception("%s failed", name)
             return f"{name} couldn't be updated, so the last numbers stay in use ({error})."
 
+    def update_overalls() -> str:
+        try:
+            folder.load_updates(with_stats=False)
+            if not folder.download_overalls():
+                return "League overalls are already up to date."
+            reload_league_file()
+            return "League overalls updated."
+        except Exception as error:
+            app.logger.exception("League overalls failed")
+            return f"League overalls couldn't be updated, so the last ones stay in use ({error})."
+
     def update_stats() -> str:
         try:
             if not folder.download_stats():
@@ -103,6 +113,14 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         except Exception as error:
             app.logger.exception("Player stats failed")
             return f"Player stats couldn't be updated, so the last ones stay in use ({error})."
+
+    def update_dunks() -> str:
+        try:
+            folder.download_dunks()
+            return "Dunks updated."
+        except Exception as error:
+            app.logger.exception("Dunks failed")
+            return f"Dunks couldn't be updated, so the last ones stay in use ({error})."
 
     def update_raw_ratings() -> str:
         try:
@@ -116,7 +134,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     def update_everything() -> str:
         results = [update_impact("EPM", folder.download_epm)]
         results += [update_impact(name, partial(folder.download_impact, name)) for name in IMPACT_FILES]
-        results += [update_stats(), update_raw_ratings()]
+        results += [update_overalls(), update_stats(), update_dunks(), update_raw_ratings()]
         report = f"{format_long_date(date.today().isoformat())}: {' '.join(results)}"
         store.save_file(LAST_UPDATE, report.encode())
         return report
@@ -271,12 +289,16 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         lineups = sim.get_lineups()
         return render_template("lineups.html", lineups=lineups, players=sim.league.players)
 
-    @app.get("/model")
-    def show_model():
+    @app.get("/players")
+    def show_players():
         update_data()
         lineups = sim.get_lineups()
-        return render_template("model.html", players=get_player_inputs(sim.league, lineups), view=request.args.get("view", "impact"), style_rates=STYLE_RATES,
-                               penalties={limit: points / RATING_PER_IMPACT for limit, points in PENALTIES.items()})
+        return render_template("players.html", players=get_player_inputs(sim.league, lineups), view=request.args.get("view", "impact"), style_rates=STYLE_RATES,
+                               penalties=PENALTIES)
+
+    @app.get("/model")
+    def show_model():
+        return redirect(url_for("show_players", **request.args))
 
     def get_rated_players() -> list[RatedPlayer]:
         if not ratings.get_players():
@@ -284,23 +306,19 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
             sim.get_lineups()
         return ratings.get_players()
 
-    def render_players(players: list[RatedPlayer]) -> str:
-        return render_template("players.html", players=players, most_points_apart=MOST_POINTS_APART, penalties=PENALTIES, lowest=LOWEST_RATING, highest=HIGHEST_RATING)
-
-    @app.get("/players")
-    def show_players():
+    @app.get("/ratings")
+    def show_ratings():
         if not ratings.is_in_use:
-            return redirect(url_for("show_model"))
-        return render_players(get_rated_players())
+            return redirect(url_for("show_players"))
+        return render_template("ratings.html", players=get_rated_players(), penalties=PENALTIES, lowest=LOWEST_RATING, highest=HIGHEST_RATING)
 
     @app.get("/stock-watch")
     def show_stock_watch():
-        if not ratings.is_in_use:
-            return redirect(url_for("show_model"))
-        moved = [player for player in get_rated_players() if player.is_out_of_range]
-        return render_players(sorted(moved, key=lambda player: -abs(player.change)))
+        update_data()
+        lineups = sim.get_lineups()
+        return render_template("stock_watch.html", players=get_stock_watch(sim.league, lineups))
 
-    @app.post("/players")
+    @app.post("/ratings")
     @admin_only
     def change_rating():
         if not ratings.is_in_use:
@@ -314,7 +332,7 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         else:
             sim.forget()
             flash(f"{before.name} went from {before.rating.overall} to {ratings.get_ratings()[player_id].overall} OVR.")
-        return redirect(url_for("show_players", _anchor=f"player-{player_id}"))
+        return redirect(url_for("show_ratings", _anchor=f"player-{player_id}"))
 
     @app.get("/history")
     def show_history():

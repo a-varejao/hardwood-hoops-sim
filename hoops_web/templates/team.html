@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% from "parts.html" import result_row, upcoming_row %}
-{% from "team_parts.html" import cap_sheet, draft_picks, view_tabs %}
+{% from "team_parts.html" import cap_sheet, draft_picks, four_factors, team_ratings, view_tabs %}
 {% block title %}{{ teams[team_id].name }}{% endblock %}
 {% block content %}
+{% set factors = season.get_four_factors() %}
 <div class="page-head">
-  <div class="row"><img src="{{ teams[team_id].logo }}" alt="" height="80"><div><h1>{{ teams[team_id].name }}</h1><p>{{ record.wins }}–{{ record.losses }}, {{ teams[team_id].conference }} Conference</p></div></div>
+  <div class="row"><img src="{{ teams[team_id].logo }}" alt="" height="80"><div><h1>{{ teams[team_id].name }}</h1><p>{{ record.wins }}–{{ record.losses }}, {{ teams[team_id].conference }} Conference{{ team_ratings(factors, team_id) }}</p></div></div>
+  {{ four_factors(factors, team_id) }}
 </div>
 {{ view_tabs("show_team", view, team_id=team_id) }}
 {% if view == "cap" %}{{ cap_sheet(sheet) }}

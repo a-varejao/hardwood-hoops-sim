@@ -42,6 +42,10 @@ class PlayerCard:
     assisted_on_two: float = 0.0
     assisted_on_three: float = 0.0
 
+    dunk_share: float = 0.0
+    short_share: float = 0.0
+    corner_share: float = 0.0
+
     offensive_rebounding: float = 0.0
     defensive_rebounding: float = 0.0
     assists: float = 0.0

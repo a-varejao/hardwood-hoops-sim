@@ -2,6 +2,8 @@ import re
 from enum import StrEnum, auto
 from typing import NamedTuple
 
+from hoops_sim.enums import ShotStyle
+
 
 class Kind(StrEnum):
     MAKE = auto()
@@ -31,13 +33,17 @@ class Facts(NamedTuple):
     player: str = ""
     other: str = ""
     shot: str = ""
+    style: str = ""
     fast_break: bool = False
     made: int = 0
     tried: int = 0
 
 
-SHOTS = {"shot at the rim": "rim", "layup": "rim", "mid-range jumper": "mid-range", "three": "three", "shot": ""}
-SHOT = r"a (?P<fast>fast-break )?(?P<shot>shot at the rim|layup|mid-range jumper|three)"
+OLD_RIM_SHOT = "shot at the rim"
+RIM_STYLES = (OLD_RIM_SHOT, ShotStyle.DUNK, ShotStyle.ALLEY_OOP, ShotStyle.PUTBACK_DUNK, ShotStyle.PUTBACK, ShotStyle.LAYUP,
+              ShotStyle.DRIVING_LAYUP, ShotStyle.CLOSE_RANGE)
+STYLES = (OLD_RIM_SHOT, *ShotStyle)
+SHOT = rf"an? (?P<fast>fast-break )?(?P<style>{'|'.join(STYLES)})"
 PATTERNS = {kind: re.compile(pattern) for kind, pattern in {
     Kind.MAKE: rf"(?P<player>.+) makes {SHOT}(?: \((?P<other>.+) assists\))?",
     Kind.MISS: rf"(?P<player>.+) misses {SHOT}(?:, blocked by (?P<other>.+))?",
@@ -66,5 +72,13 @@ def read_play(text: str) -> Facts:
             found = match.groupdict()
             made = int(found.get("made") or found.get("result") == "makes")
             tried = int(found.get("tried") or kind == Kind.TECHNICAL)
-            return Facts(kind, found.get("player") or "", found.get("other") or "", SHOTS.get(found.get("shot"), ""), bool(found.get("fast")), made, tried)
+            style = found.get("style") or ""
+            shot = get_shot_area(style) if style else "three" if found.get("shot") == "three" else ""
+            return Facts(kind, found.get("player") or "", found.get("other") or "", shot, style, bool(found.get("fast")), made, tried)
     return Facts(Kind.OTHER)
+
+
+def get_shot_area(style: str) -> str:
+    if style in RIM_STYLES:
+        return "rim"
+    return "three" if style.endswith("three") else "mid-range"

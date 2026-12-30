@@ -40,4 +40,4 @@ def get_available(team: TeamGame, period: int) -> list[PlayerGame]:
 def get_size_penalty(five: tuple[PlayerGame, ...]) -> float:
     groups = [player.card.position_group for player in five]
     bigs, guards = groups.count("B"), groups.count("G")
-    return 400 * max(0, bigs - 3) + 300 * (bigs == 0) + 300 * max(0, guards - 4) + 200 * (guards == 0)
+    return 60 * max(0, bigs - 3) + 45 * (bigs == 0) + 45 * max(0, guards - 4) + 30 * (guards == 0)

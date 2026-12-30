@@ -5,6 +5,7 @@ from pathlib import Path
 
 from hoops_season.season_store import SeasonStore
 from hoops_sim.darko_service import DarkoService
+from hoops_sim.dunk_service import DunkService
 from hoops_sim.epm_service import EpmService, match_epm
 from hoops_sim.google_sheet import GoogleSheetService
 from hoops_sim.league_data import IMPACT_FILES, LEAGUE_FILE
@@ -52,6 +53,14 @@ class DataFolder:
         self._save(LEAGUE_FILE, json.dumps(league, ensure_ascii=False).encode())
         return True
 
+    def download_overalls(self) -> bool:
+        league = json.loads((self.path / LEAGUE_FILE).read_text(encoding="utf-8"))
+        players = GoogleSheetService().get_players()
+        if players == league["players"]:
+            return False
+        self._save(LEAGUE_FILE, json.dumps(league | {"players": players}, ensure_ascii=False).encode())
+        return True
+
     def download_impact(self, name: str) -> bool:
         file = IMPACT_FILES[name]
         saved = json.loads((self.path / file).read_text(encoding="utf-8"))
@@ -66,6 +75,10 @@ class DataFolder:
         for file in files:
             self._save(f"pbpstats/{file.name}", file.read_bytes())
         return bool(files)
+
+    def download_dunks(self) -> None:
+        season = PbpStatsService(self.path / "pbpstats").seasons[0]
+        self._save(f"pbpstats/dunks_{season}.json", json.dumps(DunkService().get_dunks(season)).encode())
 
     def save_new_season(self, season: str, schedule: list[dict]) -> None:
         league = json.loads((self.path / LEAGUE_FILE).read_text(encoding="utf-8"))

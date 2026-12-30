@@ -1,60 +1,47 @@
 {% extends "base.html" %}
 {% from "parts.html" import team_link %}
-{% set is_watch = request.endpoint == "show_stock_watch" %}
-{% block title %}{{ "Stock Watch" if is_watch else "Players" }}{% endblock %}
+{% macro tab(text, value) %}<a href="{{ url_for('show_players', view=value) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
+{% macro impact(value, class="") %}<td class="{{ class }}">{{ "%+.1f" | format((value | round(1)) + 0.0) }}</td>{% endmacro %}
+{% set main_class = "wide" %}
+{% block title %}Players{% endblock %}
 {% block content %}
-<div class="page-head"><div>
-  {% if is_watch %}
-  <h1>Stock Watch</h1><p>Players whose raw OVR is more than {{ most_points_apart }} points away from their OVR.</p>
-  {% else %}
-  <h1>Players</h1><p>The sim uses OVR, OFF and DEF, which only change by league vote. The raw ratings follow real NBA data and update daily. 75 is an average NBA player.</p>
-  {% endif %}
-</div></div>
-{% if players %}
+<div class="page-head"><h1>Players</h1></div>
+<div class="switch">{{ tab("Overall", "impact") }}{{ tab("Play style", "style") }}</div>
 <section class="card">
   <input type="search" placeholder="Find a player or team" aria-label="Find a player or team" data-filter="#players">
   <div class="scroll"><table class="stats sortable ratings" id="players">
     <thead>
-      <tr class="groups"><td colspan="3"></td><th colspan="3">Ratings</th><th colspan="{{ 4 if is_watch else 3 }}">Raw Ratings</th>{% if not is_watch %}<th colspan="3"><span class="tip" tabindex="0">Minutes Modifier<span role="tooltip">Role players shouldn't scale far past what their real-life role says they can handle.
-        Minutes over their best NBA average of the last three seasons: {% for limit, points in penalties.items() %}{{ limit }}+ is -{{ points }} OVR{{ ", " if not loop.last else "." }}{% endfor %}</span></span></th>{% endif %}{% if is_admin %}<td></td>{% endif %}</tr>
-      <tr><th>Player</th><th>Team</th><th>Pos</th>
-        <th class="group-start">OVR</th><th>OFF</th><th>DEF</th>
-        <th class="group-start">OVR</th><th>OFF</th><th>DEF</th>{% if is_watch %}<th>Change</th>{% else %}
-        <th class="group-start">NBA MPG</th><th>Sim MPG</th><th>+/-</th>{% endif %}{% if is_admin %}<td></td>{% endif %}</tr>
+      {% if view == "style" %}
+      <tr class="groups"><td colspan="4"></td>{% for heading, rates in style_rates.items() %}<th colspan="{{ rates | length }}">{{ heading }}</th>{% endfor %}<th>Pace</th></tr>
+      <tr><td class="rank"></td><th>Player</th><th>Team</th><th>Pos</th>{% for rates in style_rates.values() %}{% for name in rates %}<th {% if loop.first %}class="group-start"{% endif %}>{{ name }}</th>{% endfor %}{% endfor %}<th class="group-start">Sec</th></tr>
+      {% else %}
+      <tr class="groups"><td colspan="4"></td><th colspan="3">Overall</th><th colspan="3">Sim Impact</th><th colspan="3">Blend Impact</th><th colspan="3"><span class="tip" tabindex="0">Minutes<span role="tooltip">Role players shouldn't scale far past what their real-life role says they can handle.
+        Minutes over their best NBA average of the last three seasons: {% for limit, points in penalties.items() %}{{ limit }}+ is -{{ points }} OVR{{ ", " if not loop.last else "." }}{% endfor %}</span></span></th><th colspan="3">Lineup Optimization</th></tr>
+      <tr><td class="rank"></td><th>Player</th><th>Team</th><th>Pos</th>
+        <th class="group-start" aria-sort="descending">Sim OVR</th><th>League</th><th>Blend</th>
+        <th class="group-start">Total</th><th>OFF</th><th>DEF</th>
+        <th class="group-start">Total</th><th>OFF</th><th>DEF</th>
+        <th class="group-start">NBA</th><th>Sim</th><th>Adj</th>
+        <th class="group-start"><span class="tip" tabindex="0">Provides Spacing<span role="tooltip">Threes made per 100 team chances<br>Yes: 3 or more<br>Some: 2 to 3, counts as half a shooter or more<br>No: under 2</span></span></th><th>On-ball</th><th>Creation</th></tr>
+      {% endif %}
     </thead>
     <tbody>
     {% for player in players %}
-    {% set offense, defense = player.rating.shown %}
-    {% set raw_offense, raw_defense = player.raw.shown %}
-    <tr id="player-{{ player.player_id }}"><th>{{ player.name }}</th><td class="left">{% if player.team_id is not none %}{{ team_link(teams[player.team_id], short=True) }}{% endif %}</td><td>{{ player.position or "" }}</td>
-      {% set trend = "rising" if player.change > 0 else "falling" %}
-      <td class="group-start"><b>{{ player.rating.overall }}</b></td><td>{{ offense }}</td><td>{{ defense }}</td>
-      <td class="group-start {{ trend if player.is_out_of_range }}">{{ player.raw.overall }}</td><td class="raw">{{ raw_offense }}</td><td class="raw">{{ raw_defense }}</td>
-      {% if is_watch %}<td class="{{ trend }}">{{ "%+d" | format(player.change) }}</td>
+    {% set card = player.card %}
+    <tr><td class="rank">{{ loop.index }}</td><th>{{ card.name }}</th><td class="left">{% if player.team_id is not none %}{{ team_link(teams[player.team_id], short=True) }}{% endif %}</td><td>{{ player.position or "" }}</td>
+      {% if view == "style" %}
+      {% for rates in style_rates.values() %}{% for rate in rates.values() %}<td {% if loop.first %}class="group-start"{% endif %}>{{ "%.1f" | format(100 * card[rate]) }}</td>{% endfor %}{% endfor %}
+      <td class="group-start">{{ "%+.1f" | format(card.pace) }}</td>
       {% else %}
-      {% for minutes in (player.real_minutes, player.sim_minutes) %}<td {% if loop.first %}class="group-start"{% endif %}>{{ "%.1f" | format(minutes) if minutes is not none else "–" }}</td>{% endfor %}
+      <td class="group-start"><b>{{ player.overall }}</b></td><td>{{ player.league_overall or "–" }}</td><td>{{ player.blend_overall }}</td>
+      {{ impact(player.impact | sum, "group-start") }}{{ impact(player.impact.offense) }}{{ impact(player.impact.defense) }}
+      {{ impact(player.blend | sum, "group-start") }}{{ impact(player.blend.offense) }}{{ impact(player.blend.defense) }}
+      {% for minutes in (card.real_minutes, player.sim_minutes) %}<td {% if loop.first %}class="group-start"{% endif %}>{{ "%.1f" | format(minutes) if minutes is not none else "–" }}</td>{% endfor %}
       <td class="{{ 'falling' if player.minutes_penalty else 'raw' }}">{{ -player.minutes_penalty }}</td>
-      {% endif %}
-      {% if is_admin %}<td><button type="button" class="quiet" data-edit-rating="{{ player.player_id }}" data-name="{{ player.name }}" data-offense="{{ offense }}" data-defense="{{ defense }}">Edit</button></td>{% endif %}</tr>
+      <td class="group-start">{{ card.spacing_tier }}</td><td>{{ "%.1f" | format(100 * card.on_ball) }}</td><td>{{ "%.1f" | format(100 * card.creation) }}</td>
+      {% endif %}</tr>
     {% endfor %}
     </tbody>
   </table></div>
 </section>
-{% else %}
-<p class="notice">Nobody is out of range right now.</p>
-{% endif %}
-{% if is_admin %}
-<dialog id="edit-rating">
-  <form method="post" action="{{ url_for('change_rating') }}">
-    <h2></h2>
-    <input type="hidden" name="player_id">
-    <div class="row">
-      <label>OVR <input type="number" name="overall" required></label>
-      {% for side, label in (("offense", "OFF"), ("defense", "DEF")) %}<label>{{ label }} <input type="number" name="{{ side }}" min="{{ lowest }}" max="{{ highest }}" required></label>{% endfor %}
-    </div>
-    <p class="muted">Changing OVR splits the difference between OFF and DEF. Applies to every game simmed from now on.</p>
-    <div class="row"><button class="main">Save</button><button type="button" data-close>Cancel</button></div>
-  </form>
-</dialog>
-{% endif %}
 {% endblock %}

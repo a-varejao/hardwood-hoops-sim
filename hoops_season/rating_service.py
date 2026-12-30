@@ -11,7 +11,6 @@ from .season_store import SeasonStore
 
 USES_LEAGUE_RATINGS = False
 LEAGUE_RATINGS, RAW_RATINGS = "league-ratings", "raw-ratings"
-MOST_POINTS_APART = 3
 LOWEST_RATING, HIGHEST_RATING = 40, 99
 
 
@@ -26,14 +25,6 @@ class RatedPlayer:
     real_minutes: float | None = None
     sim_minutes: float | None = None
     minutes_penalty: int = 0
-
-    @property
-    def change(self) -> int:
-        return self.raw.overall - self.rating.overall
-
-    @property
-    def is_out_of_range(self) -> bool:
-        return abs(self.change) > MOST_POINTS_APART
 
 
 class RatingService:

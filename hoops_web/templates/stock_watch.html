@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "parts.html" import team_link %}
+{% block title %}Stock Watch{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Stock Watch</h1></div>
+<section class="card">
+  <input type="search" placeholder="Find a player or team" aria-label="Find a player or team" data-filter="#players">
+  <div class="scroll"><table class="stats sortable ratings" id="players">
+    <thead><tr><td class="rank"></td><th>Player</th><th>Team</th><th>Pos</th><th>League</th><th>Blend</th><th>Gap</th><th>Sim OVR</th><th>NBA Min</th></tr></thead>
+    <tbody>{% for player in players %}
+      <tr><td class="rank">{{ loop.index }}</td><th>{{ player.card.name }}</th><td class="left">{{ team_link(teams[player.team_id], short=True) }}</td><td>{{ player.position or "" }}</td>
+        <td>{{ player.league_overall }}</td><td>{{ player.blend_overall }}</td><td class="{{ "rising" if player.gap > 0 else "falling" }}">{{ "%+d" | format(player.gap) }}</td><td>{{ player.overall }}</td><td>{{ player.card.minutes | round | int }}</td></tr>
+    {% else %}<tr><td class="rank"></td><th>Nobody</th></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

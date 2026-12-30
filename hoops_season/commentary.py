@@ -82,7 +82,7 @@ class Commentary:
         if not options:
             return play.text
         pick = crc32(f"{play.period}|{play.clock}|{play.text}|{play.home_pts}|{play.away_pts}".encode())
-        return options[pick % len(options)].format(player=facts.player, other=facts.other, team=self.nicknames[play.is_home],
+        return options[pick % len(options)].format(player=facts.player, other=facts.other, shot=facts.style, team=self.nicknames[play.is_home],
                                                    opponent=self.nicknames[not play.is_home])
 
     def _count(self, play: Play, facts: Facts) -> list[str]:

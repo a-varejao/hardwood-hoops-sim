@@ -75,6 +75,7 @@ function sortTable(header) {
   const getValue = (row) => { const text = row.cells[column].textContent.trim(); if (text === "–") return -1; return text === "" || isNaN(text) ? text : Number(text); };
   const compare = (a, b) => (typeof a === "number" && typeof b === "number" ? b - a : String(a).localeCompare(String(b)));
   body.append(...[...body.rows].sort((a, b) => compare(getValue(a), getValue(b)) * (isUp ? -1 : 1)));
+  [...body.rows].forEach((row, i) => { if (row.cells[0].matches(".rank")) row.cells[0].textContent = i + 1; });
 }
 
 const editor = document.getElementById("edit-rating");

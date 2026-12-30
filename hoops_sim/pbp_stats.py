@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .enums import ChanceStart, ShotType
 from .league_averages import LeagueAverages, StartAverages
-from .player_card import LINEUP_RATES, PlayerCard
+from .player_card import LINEUP_RATES, PlayerCard, normalize_name
 
 API_URL = "https://api.pbpstats.com"
 HEADERS = {"User-Agent": "hoops-sim/1.0 (personal stats tool)"}
@@ -32,6 +32,9 @@ RATE_SOURCES = {
     "free_throw_pct": ("FTM", "FTA", 40),
     "assisted_on_two": ("AssistedTwoPoints", "TwoPoints", 200),
     "assisted_on_three": ("AssistedThreePoints", "ThreePoints", 200),
+    "dunk_share": ("Dunks", "DunkChances", 15),
+    "short_share": ("ShortMidRangeFGA", "MidRangeFGA", 60),
+    "corner_share": ("Corner3FGA", "FG3A", 80),
     "offensive_rebounding": ("OffRebounds", "OffMisses", 200),
     "defensive_rebounding": ("DefRebounds", "DefMisses", 150),
     "assists": ("Assists", "OffPoss", 300),
@@ -49,7 +52,7 @@ def count_stats(row: dict) -> dict[str, float]:
 
     counts = {key: get(key) for key in (
         "OffPoss", "DefPoss", "Points", "Turnovers", "LiveBallTurnovers", "AtRimFGA", "AtRimFGM", "FG2A", "FG2M", "FG3A",
-        "FG3M", "FTA", "Assists", "Steals", "Blocks", "ShootingFouls", "Offensive Fouls Drawn")}
+        "FG3M", "Corner3FGA", "ShortMidRangeFGA", "FTA", "Assists", "Steals", "Blocks", "ShootingFouls", "Offensive Fouls Drawn")}
     counts["FTM"] = get("FtPoints")
     counts["FGA"] = get("FG2A") + get("FG3A")
     counts["MidRangeFGA"] = get("FG2A") - get("AtRimFGA")
@@ -131,15 +134,23 @@ class PbpStatsService:
         file = self.folder / f"{kind}_{season}.json"
         return read_rows(file.read_bytes()) if file.exists() else []
 
+    def get_dunks(self, season: str) -> dict[str, int]:
+        file = self.folder / f"dunks_{season}.json"
+        return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+
     def get_player_cards(self) -> dict[str, PlayerCard]:
         self.counts = {}
         cards = {}
         seasons = self.seasons
         for season, weight in zip(seasons, SEASON_WEIGHTS):
+            dunks = self.get_dunks(season)
             for row in self.get_rows("player", season):
                 nba_id = str(row["EntityId"])
                 card = cards.setdefault(nba_id, PlayerCard(row["Name"], "", nba_id=nba_id))
-                add_counts(self.counts.setdefault(nba_id, {}), count_stats(row), weight)
+                counts = count_stats(row)
+                name = normalize_name(row["Name"])
+                counts["Dunks"], counts["DunkChances"] = (dunks[name], counts["AtRimFGM"]) if name in dunks else (0, 0)
+                add_counts(self.counts.setdefault(nba_id, {}), counts, weight)
                 if season == seasons[0]:
                     card.nba_team, card.minutes = row["TeamAbbreviation"], row["Minutes"]
                 if row["GamesPlayed"] >= GAMES_FOR_REAL_MINUTES:

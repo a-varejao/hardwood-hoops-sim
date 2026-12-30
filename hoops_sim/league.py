@@ -4,6 +4,7 @@ from pathlib import Path
 from .impact import Impact, blend_impact
 from .league_data import LeagueData
 from .minutes_penalty import apply_minutes_penalty
+from .overall import add_league_overall
 from .pbp_stats import PbpStatsService
 from .player_card import NBA_NAMES, PlayerCard, normalize_name
 from .possession_model import PossessionModel
@@ -15,7 +16,8 @@ NO_IMPACT_PENALTY = 1.5
 
 
 class League:
-    def __init__(self, data_folder: Path, players: list[dict] | None = None, ratings: dict[int, Rating] | None = None):
+    def __init__(self, data_folder: Path, players: list[dict] | None = None, ratings: dict[int, Rating] | None = None,
+                 counts_overalls: bool = True, last_model: PossessionModel | None = None):
         data = LeagueData(data_folder, players)
         self.teams, self.players, epm = data.teams, data.players, data.epm
 
@@ -39,12 +41,13 @@ class League:
         for table in data.impact_tables.values():
             metrics.append({player_id: Impact(*table.players[nba_id]) for player_id, nba_id in nba_ids.items() if nba_id in table.players})
         self._add_impact(blend_impact(metrics, {player_id: card.minutes for player_id, card in self.cards.items()}))
+        self.measured = set().union(*metrics)
         self.raw_ratings = {player_id: Rating.from_impact(Impact(card.impact_off, card.impact_def)) for player_id, card in self.cards.items()}
-        for player_id, rating in (self.raw_ratings | (ratings or {})).items():
-            if player_id in self.cards:
-                self.cards[player_id].impact_off, self.cards[player_id].impact_def = rating.to_impact()
+        for player_id, card in self.cards.items():
+            card.impact_off, card.impact_def = self._get_impact(player_id, ratings or {}, counts_overalls)
 
-        self.model = PossessionModel(stats.get_league_averages(), stats.get_average_player(list(nba_cards.values())))
+        averages = stats.get_league_averages(), stats.get_average_player(list(nba_cards.values()))
+        self.model = last_model if last_model and last_model.is_made_from(*averages) else PossessionModel(*averages)
         for card in self.cards.values():
             self.model.fit_shot_quality(card)
 
@@ -53,6 +56,12 @@ class League:
         if card is not self.cards[player_id]:
             self.model.fit_shot_quality(card)
         return card
+
+    def _get_impact(self, player_id: int, ratings: dict[int, Rating], counts_overalls: bool) -> Impact:
+        if player_id in ratings:
+            return ratings[player_id].to_impact()
+        blend, overall = self.raw_ratings[player_id].to_impact(), self.players[player_id]["overall"]
+        return add_league_overall(blend, overall) if overall and counts_overalls else blend
 
     def _get_position_group(self, player_id: int) -> str | None:
         return POSITION_GROUPS.get(self.players[player_id]["position"])

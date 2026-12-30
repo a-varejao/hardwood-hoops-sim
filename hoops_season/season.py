@@ -3,6 +3,7 @@ from functools import cached_property
 from hoops_sim.league_data import LeagueData
 
 from .enums import Source, Stage
+from .four_factors import FourFactors
 from .league_games import PlayedDay, PlayedGame, ScheduledGame
 from .playoffs import Playoffs
 from .standings import Standings
@@ -61,6 +62,9 @@ class Season:
 
     def get_statistics(self, date: str | None = None, playoffs: bool = False) -> Statistics:
         return Statistics(self.teams, self.players, [game for game in self._get_games_through(date) if (game.stage != Stage.REGULAR) == playoffs])
+
+    def get_four_factors(self) -> FourFactors:
+        return FourFactors([game for game in self.games if game.stage == Stage.REGULAR])
 
     def _get_games_through(self, date: str | None) -> list[PlayedGame]:
         return [game for game in self.games if date is None or game.date <= date]

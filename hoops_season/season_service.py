@@ -10,7 +10,7 @@ from .season_store import DayAlreadyPlayedError, SeasonStore
 from .sim_service import SimService
 
 CURRENT_SEASON = "official"
-SEED = "seed-official"
+SEED = "seed-official-2"
 SIMS_EVERY_GAME = "sims-every-game.txt"
 
 
