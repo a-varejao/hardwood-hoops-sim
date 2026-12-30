@@ -7,8 +7,8 @@
   <div><h1>{{ "Playoff stats" if playoffs else "Stats" }}</h1><p>Through {{ day | long_date }}</p></div>
   <div class="row">
     {{ date_picker(season, day) }}
-    <a class="button" href="{{ url_for('show_stats', view=view, playoffs=None if playoffs else 1) }}">{{ "Regular season" if playoffs else "Playoffs" }}</a>
-    {% if day in season.days and not playoffs %}{{ copy_button("Copy post", url_for("get_day_post", kind=view, day=day), main=True) }}{% endif %}
+    {% if is_admin %}<a class="button" href="{{ url_for('show_stats', view=view, playoffs=None if playoffs else 1) }}">{{ "Regular season" if playoffs else "Playoffs" }}</a>{% endif %}
+    {% if is_admin and day in season.days and not playoffs %}{{ copy_button("Copy post", url_for("get_day_post", kind=view, day=day), main=True) }}{% endif %}
   </div>
 </div>
 <div class="switch">{{ tab("Leaders", "leaders") }}{{ tab("Players", "players") }}{{ tab("Teams", "teams") }}</div>

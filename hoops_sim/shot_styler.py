@@ -12,7 +12,7 @@ STRETCH_BIG = 0.5
 
 class ShotStyler:
     def __init__(self, seed):
-        self.random = random.Random(f"{seed} shots").random
+        self.random = random.Random(seed and f"{seed} shots").random
 
     def get_style(self, card: PlayerCard, shot_type: ShotType, made: bool, assisted: bool, fast_break: bool, is_putback: bool) -> ShotStyle:
         if not made:

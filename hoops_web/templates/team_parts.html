@@ -1,7 +1,7 @@
 {% from "parts.html" import team_link %}
 
 {% macro view_tabs(endpoint, view) -%}
-<div class="switch">{% for value, text in (("stats", "Stats"), ("cap", "Cap sheet"), ("draft", "Draft picks")) %}<a href="{{ url_for(endpoint, view=value, **kwargs) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}</div>
+<div class="switch">{% for value, text in (("stats", "Stats"), ("cap", "Cap sheet"), ("draft", "Draft picks"), ("schedule", "Schedule")) %}<a href="{{ url_for(endpoint, view=value, **kwargs) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}</div>
 {%- endmacro %}
 
 {% macro rank(ranked) %}<small class="{{ "top" if ranked.rank <= 10 else "bottom" if ranked.rank > 20 }}">{{ ranked.rank | ordinal }}</small>{% endmacro %}

@@ -37,7 +37,7 @@
 </section>
 {% endif %}
 
-{% if day_posts %}
+{% if day_posts and is_admin %}
 <section class="card posts">
   <h2>Forum posts</h2>
   <div class="row">
@@ -65,7 +65,7 @@
     <div class="row game-foot">
       <span>{{ "Final, OT" if game.periods > 4 else "Final" }}{% if game.game_number and game.stage > 1 %}, Game {{ game.game_number }}{% endif %}</span>
       <a href="{{ url_for('show_game', day=day, key=game.key) }}">Box score</a>
-      {% if not is_regular %}{{ copy_button("Copy post", url_for("get_game_post", day=day, key=game.key)) }}{% endif %}
+      {% if is_admin and not is_regular %}{{ copy_button("Copy post", url_for("get_game_post", day=day, key=game.key)) }}{% endif %}
     </div>
     {% endif %}
   </article>
@@ -73,7 +73,7 @@
 </div>
 
 {% if can_undo and is_admin %}
-<form method="post" action="{{ url_for('undo') }}" data-confirm-form="Remove {{ day | title_date }} and every simmed day after it? Simming them again with the same lineups gives the same scores.">
+<form method="post" action="{{ url_for('undo') }}" data-confirm-form="Remove {{ day | title_date }} and every simmed day after it? Simming them again gives new scores.">
   <input type="hidden" name="date" value="{{ day }}"><button class="danger">Undo from {{ day | title_date }} on</button>
 </form>
 {% endif %}

@@ -14,19 +14,21 @@
     <button class="menu-button" popovertarget="menu" aria-label="Menu">☰</button>
     <a class="brand" href="{{ url_for('home') }}">Hardwood Hoops</a>
     <nav id="menu" popover>
-      {% if can_sign_in %}{{ nav_link("Home", "home") }}{% endif %}
+      {{ nav_link("Home", "home") }}
       {{ nav_link("Games", "show_day") }}
       {{ nav_link("Standings", "show_standings") }}
       {{ nav_link("Stats", "show_stats") }}
-      {{ nav_link("Playoffs", "show_playoffs") }}
+      {% if is_admin %}{{ nav_link("Playoffs", "show_playoffs") }}{% endif %}
       {{ nav_link("Players", "show_players") }}
+      {% if is_admin %}
       {% if uses_ratings %}{{ nav_link("Ratings", "show_ratings") }}{% endif %}
       {{ nav_link("Stock Watch", "show_stock_watch") }}
       {{ nav_link("Lineups", "show_lineups") }}
       {{ nav_link("Draft rights", "show_draft_rights") }}
       {{ nav_link("Trade Tool", "show_trade") }}
       {{ nav_link("History", "show_history") }}
-      {% if is_admin %}{{ nav_link("Commissioner", "commissioner") }}{% endif %}
+      {{ nav_link("Commissioner", "commissioner") }}
+      {% endif %}
     </nav>
     {% if user %}
     <form class="account" method="post" action="{{ url_for('sign_out') }}">
@@ -40,7 +42,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer>
-    The blend is based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ impact_dates.EPM | long_date }}){% if impact_dates.DARKO %}, <a href="https://www.darko.app">DARKO</a> ({{ impact_dates.DARKO | long_date }}){% endif %}{% if impact_dates.LEBRON %}, LEBRON by <a href="https://www.bball-index.com">BBall Index</a> ({{ impact_dates.LEBRON | long_date }}){% endif %}. Player stats from <a href="https://www.pbpstats.com">pbpstats</a> and <a href="https://www.basketball-reference.com">Basketball Reference</a>.
+    {{ "The blend is" if is_admin else "Advanced metrics are" }} based on EPM by <a href="https://dunksandthrees.com">Dunks &amp; Threes</a> ({{ impact_dates.EPM | long_date }}){% if impact_dates.DARKO %}, <a href="https://www.darko.app">DARKO</a> ({{ impact_dates.DARKO | long_date }}){% endif %}{% if impact_dates.LEBRON %}, LEBRON by <a href="https://www.bball-index.com">BBall Index</a> ({{ impact_dates.LEBRON | long_date }}){% endif %}. Player stats from <a href="https://www.pbpstats.com">pbpstats</a> and <a href="https://www.basketball-reference.com">Basketball Reference</a>.
     Hardwood Hoops is an NBA sim league. This site plays its games and keeps its scores, standings and stats. <a href="{{ url_for('show_privacy') }}">Privacy policy</a>
   </footer>
   <div id="toast" role="status" aria-live="polite" hidden></div>

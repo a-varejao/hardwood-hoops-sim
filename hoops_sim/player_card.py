@@ -2,7 +2,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .enums import SpacingTier
+from .enums import CreationTier, SpacingTier
 
 LINEUP_RATES = ("usage", "offensive_rebounding", "defensive_rebounding", "assists", "steals", "blocks", "shooting_fouls",
                 "floor_fouls", "offensive_fouls_drawn", "pace")
@@ -10,6 +10,9 @@ LINEUP_RATES = ("usage", "offensive_rebounding", "defensive_rebounding", "assist
 SHOOTER_THREES = 3.0
 SOME_SPACING_THREES = 2.0
 IGNORED_THREES = 1.0
+
+FEWEST_CREATED = 0.14
+CLOSE_TO_CREATOR = 0.10
 
 NBA_NAMES = {"shai g alexander": "shai gilgeous alexander", "nahshon hyland": "bones hyland", "dom barlow": "dominick barlow",
              "scottie pippen": "scotty pippen", "mohamed bamba": "mo bamba"}
@@ -73,6 +76,12 @@ class PlayerCard:
     @property
     def creation(self) -> float:
         return self.on_ball + self.assists
+
+    @property
+    def creation_tier(self) -> CreationTier:
+        if self.creation >= FEWEST_CREATED:
+            return CreationTier.ENOUGH
+        return CreationTier.CLOSE if self.creation >= CLOSE_TO_CREATOR else CreationTier.LOW
 
     @property
     def threes_made(self) -> float:

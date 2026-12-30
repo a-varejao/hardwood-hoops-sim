@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>Standings</h1><p>After {{ day | long_date }}</p></div>
-  <div class="row">{{ date_picker(season, day) }}{% if day in season.days %}{{ copy_button("Copy post", url_for("get_day_post", kind="standings", day=day), main=True) }}{% endif %}</div>
+  <div class="row">{{ date_picker(season, day) }}{% if is_admin and day in season.days %}{{ copy_button("Copy post", url_for("get_day_post", kind="standings", day=day), main=True) }}{% endif %}</div>
 </div>
 {% for conference in conferences %}
 {% set table = standings.get_table(conference) %}

@@ -102,8 +102,9 @@ table.stats { border-collapse: collapse; width: 100%; font-variant-numeric: tabu
 .tip [role=tooltip] { display: none; position: absolute; z-index: 1; top: calc(100% + 6px); right: 0; width: 260px; padding: 10px 12px; text-align: left; white-space: normal;
   background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
 .tip:hover [role=tooltip], .tip:focus [role=tooltip] { display: block; }
-.rising { color: #5cb874; font-weight: 600; }
-.falling { color: var(--danger); font-weight: 600; }
+.rising, .enough { color: #5cb874; font-weight: 600; }
+.close { color: #e0b84a; font-weight: 600; }
+.falling, .low { color: var(--danger); font-weight: 600; }
 .ratings button { min-height: 0; padding: 2px 10px; }
 .users :is(button, select, input) { min-height: 0; padding: 4px 10px; }
 .left-aligned :is(th, td) { text-align: left; }

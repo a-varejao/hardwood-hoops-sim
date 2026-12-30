@@ -10,7 +10,6 @@ from .season_store import DayAlreadyPlayedError, SeasonStore
 from .sim_service import SimService
 
 CURRENT_SEASON = "official"
-SEED = "seed-official-2"
 SIMS_EVERY_GAME = "sims-every-game.txt"
 
 
@@ -63,8 +62,7 @@ class SeasonService:
         season = self.get_season()
         if not season.next_games:
             raise SeasonOverError("The season is over")
-        seed = self.store.get_secret(SEED)
-        games = [self.sim.play(game, f"{seed}|{game.key}") for game in season.next_games]
+        games = [self.sim.play(game) for game in season.next_games]
         lineups = {team_id: self.sim.lineups[team_id] for game in games for team_id in game.team_ids}
         changes = {self.data.teams[team_id]["name"]: lineup.changes for team_id, lineup in lineups.items() if lineup.changes}
         day = PlayedDay(season.next_date, Source.SIM, games, changes)

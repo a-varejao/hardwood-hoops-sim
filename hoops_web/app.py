@@ -43,6 +43,8 @@ DAY_POSTS = {"results": ("Results", ForumPosts.get_results), "standings": ("Stan
 STAGE_NAMES = {Stage.REGULAR: "Regular season", Stage.PLAY_IN: "Play-In", Stage.FIRST_ROUND: "First Round", Stage.SECOND_ROUND: "Second Round",
                Stage.CONFERENCE_FINALS: "Conference Finals", Stage.FINALS: "Finals"}
 
+ADMIN_PAGES = {"show_playoffs", "show_stock_watch", "show_lineups", "show_draft_rights", "show_trade", "show_history",
+               "get_day_post", "get_game_post", "get_series_post", "get_tiebreaker_post"}
 RESTARTS = {"without-nba-live": True, "with-nba-live": False}
 
 
@@ -150,6 +152,10 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
         if daily_update and request.endpoint != "static":
             daily_update.start()
 
+    @app.before_request
+    def hide_admin_pages() -> Response | None:
+        return redirect(url_for("show_day")) if request.endpoint in ADMIN_PAGES and not access.is_admin else None
+
     @app.context_processor
     def add_shared_values() -> dict:
         return {"teams": seasons.data.teams, "user": access.user, "is_admin": access.is_admin, "can_sign_in": bool(google_client_id),
@@ -157,16 +163,23 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
                 "impact_dates": get_impact_dates(), "Stage": Stage, "stage_names": STAGE_NAMES}
 
     @app.get("/")
-    def home():
-        if not google_client_id:
-            return redirect(url_for("show_day"))
-        if access.user and access.user.is_new:
+    @app.get("/team/<int:team_id>")
+    def home(team_id: int | None = None):
+        if team_id is None and access.user and access.user.is_new:
             return render_template("home.html", get_open_teams=get_open_teams, most_name_letters=MOST_NAME_LETTERS)
-        season, team_id = seasons.get_season(), request.args.get("team", type=int)
+        season = seasons.get_season()
+        if team_id is None:
+            chosen = request.args.get("team", type=int)
+            team_id = chosen if chosen in season.teams else get_own_team()
         if team_id not in season.teams:
-            team_id = access.user.team_id if access.user else min(season.teams, key=lambda team_id: seasons.data.teams[team_id]["name"])
+            abort(404)
         per = next((per for per in Per if per == request.args.get("per")), Per.GAME)
         return render_template("home.html", season=season, team_id=team_id, per=per, roster=get_roster_stats(season, team_id), **get_team_view(team_id))
+
+    def get_own_team() -> int:
+        if access.user and access.user.team_id is not None:
+            return access.user.team_id
+        return min(seasons.data.teams.values(), key=lambda team: team["name"])["team_id"]
 
     def get_team_view(team_id: int) -> dict:
         view = next((view for view in TeamView if view == request.args.get("view")), TeamView.STATS)
@@ -236,18 +249,10 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     @app.get("/stats")
     def show_stats():
         season = seasons.get_season()
-        day, playoffs = get_date(season), request.args.get("playoffs") == "1"
+        day, playoffs = get_date(season), access.is_admin and request.args.get("playoffs") == "1"
         view = request.args.get("view", "leaders")
         return render_template("stats.html", season=season, day=day, playoffs=playoffs, view=view, categories=LEADER_CATEGORIES,
                                statistics=season.get_statistics(day, playoffs))
-
-    @app.get("/team/<int:team_id>")
-    def show_team(team_id: int):
-        season = seasons.get_season()
-        if team_id not in season.teams:
-            abort(404)
-        return render_template("team.html", season=season, team_id=team_id, record=season.get_standings().records[team_id], statistics=season.get_statistics(),
-                               played=season.get_played(team_id), upcoming=season.get_upcoming(team_id), **get_team_view(team_id))
 
     @app.get("/draft-rights")
     def show_draft_rights():
@@ -292,14 +297,14 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     @app.get("/lineups")
     def show_lineups():
         update_data()
-        lineups = sim.get_lineups()
-        return render_template("lineups.html", lineups=lineups, players=sim.league.players)
+        league, lineups = sim.get_last_loaded()
+        return render_template("lineups.html", lineups=lineups, players=league.players)
 
     @app.get("/players")
     def show_players():
         update_data()
-        lineups = sim.get_lineups()
-        return render_template("players.html", players=get_player_inputs(sim.league, lineups), view=request.args.get("view", "impact"), style_rates=STYLE_RATES,
+        league, lineups = sim.get_last_loaded()
+        return render_template("players.html", players=get_player_inputs(league, lineups), view=request.args.get("view", "impact"), style_rates=STYLE_RATES,
                                penalties=PENALTIES)
 
     @app.get("/model")
@@ -321,8 +326,8 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
     @app.get("/stock-watch")
     def show_stock_watch():
         update_data()
-        lineups = sim.get_lineups()
-        return render_template("stock_watch.html", players=get_stock_watch(sim.league, lineups))
+        league, lineups = sim.get_last_loaded()
+        return render_template("stock_watch.html", players=get_stock_watch(league, lineups))
 
     @app.post("/ratings")
     @admin_only

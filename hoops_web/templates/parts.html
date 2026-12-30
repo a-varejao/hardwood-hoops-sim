@@ -3,7 +3,7 @@
 {%- endmacro %}
 
 {% macro team_link(team, short=False) -%}
-<a class="team" style="--team: {{ team.color if team.color == 'darkred' else '#' ~ team.color }}" href="{{ url_for('show_team', team_id=team.team_id) }}"><img src="{{ team.small_logo }}" alt="" width="22" height="22" loading="lazy">{{ team.abbrev if short else team.name }}</a>
+<a class="team" style="--team: {{ team.color if team.color == 'darkred' else '#' ~ team.color }}" href="{{ url_for('home', team_id=team.team_id) }}"><img src="{{ team.small_logo }}" alt="" width="22" height="22" loading="lazy">{{ team.abbrev if short else team.name }}</a>
 {%- endmacro %}
 
 {% macro result_row(game, team_id, teams, short=False) -%}

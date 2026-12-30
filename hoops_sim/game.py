@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from .enums import ChanceStart, LatePlan, ShotStyle, ShotType
 from .late_game import choose_late_plan
-from .matchup import BallUser, Matchup, clamp
+from .matchup import BallUser, Matchup, clamp, get_creation_change
 from .possession_model import (AND_ONE_ON_THREE, FAST_BREAK_QUALITY, FAST_BREAK_SECONDS, FAST_BREAK_STARTS, POINTS,
                                SECOND_CHANCE_SHOT_CLOCK, SHOT_CLOCK, PossessionModel)
 from .shot_styler import ShotStyler
@@ -380,7 +380,8 @@ class Game:
         lineups = (self.offense.lineup, self.defense.lineup)
         if lineups not in self.matchups:
             home_edge = self.home_edge if self.offense is self.home else -self.home_edge
-            self.matchups[lineups] = Matchup(self.model, *([player.card for player in lineup] for lineup in lineups), home_edge, self.playoffs)
+            offense, defense = ([player.card for player in lineup] for lineup in lineups)
+            self.matchups[lineups] = Matchup(self.model, offense, defense, home_edge + get_creation_change(offense), self.playoffs)
         return self.matchups[lineups]
 
     def log(self, text: str, team: TeamGame | None = None) -> None:

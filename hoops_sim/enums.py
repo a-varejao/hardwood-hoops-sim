@@ -25,6 +25,12 @@ class SpacingTier(StrEnum):
     NO = "No"
 
 
+class CreationTier(StrEnum):
+    ENOUGH = "enough"
+    CLOSE = "close"
+    LOW = "low"
+
+
 class ShotType(StrEnum):
     RIM = "rim"
     MID_RANGE = "mid-range"

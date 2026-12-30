@@ -2,7 +2,7 @@ from itertools import accumulate
 from typing import NamedTuple
 
 from .enums import ShotType
-from .player_card import PlayerCard
+from .player_card import FEWEST_CREATED, PlayerCard
 
 STEALS_POWER = 1.24
 FOULS_POWER = 0.62
@@ -16,7 +16,6 @@ PASSING_POWER = 2.0
 CROWDED_TWO_PCT = 0.03
 MOST_NON_SHOOTERS = 2
 PLAYOFF_CROWDING = 1.5
-FEWEST_CREATED = 0.12
 NO_CREATOR = 1.4
 RIM_PCT_PER_BLOCK, MID_RANGE_PCT_PER_BLOCK = 1.3, 0.6
 MAX_SHOT_QUALITY = 0.45
@@ -58,7 +57,7 @@ class Matchup:
             return sum(getattr(player, rate) for player in players) / (5 * getattr(average, rate))
 
         team_quality = sum(p.shot_quality_off for p in offense)
-        shot_quality = home_edge - sum(p.shot_quality_def for p in defense) + get_creation_change(offense)
+        shot_quality = home_edge - sum(p.shot_quality_def for p in defense)
         passing = sum(p.assists for p in offense)
 
         steals = compare(defense, "steals") ** STEALS_POWER
