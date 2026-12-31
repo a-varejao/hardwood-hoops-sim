@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "parts.html" import team_link, date_picker, copy_button %}
+{% from "parts.html" import team_link, season_picker, copy_button %}
 {% block title %}Standings{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Standings</h1><p>After {{ day | long_date }}</p></div>
-  <div class="row">{{ date_picker(season, day) }}{% if is_admin and day in season.days %}{{ copy_button("Copy post", url_for("get_day_post", kind="standings", day=day), main=True) }}{% endif %}</div>
+  <div><h1>Standings</h1>{% if day %}<p>After {{ day | long_date }}</p>{% endif %}</div>
+  <div class="row">{{ season_picker(season_names, season_name) }}{% if is_admin and day %}{{ copy_button("Copy post", url_for("get_day_post", kind="standings", day=day), main=True) }}{% endif %}</div>
 </div>
 {% for conference in conferences %}
 {% set table = standings.get_table(conference) %}
@@ -16,7 +16,7 @@
     {% for record in table %}
     {% set behind = standings.get_games_behind(record, table[0]) %}{% set clinch = standings.get_clinch(record) %}
     <tr class="{{ 'cut' if loop.index in (7, 11) }} {{ 'out' if clinch == 'x' }}">
-      <td>{{ loop.index }}</td><th>{{ team_link(teams[record.team_id]) }}{% if clinch %} <small title="{{ {'*': 'In the playoffs', '-': 'At least in the play-in', 'x': 'Out'}[clinch] }}">{{ clinch }}</small>{% endif %}</th>
+      <td>{{ loop.index }}</td><th>{{ team_link(season.teams[record.team_id]) }}{% if clinch %} <small title="{{ {'*': 'In the playoffs', '-': 'At least in the play-in', 'x': 'Out'}[clinch] }}">{{ clinch }}</small>{% endif %}</th>
       <td><b>{{ record.wins }}</b></td><td><b>{{ record.losses }}</b></td><td>{{ record.pct | pct }}</td><td>{{ "%.1f" | format(behind) if behind else "–" }}</td>
       <td>{{ "W" if record.streak > 0 else "L" if record.streak < 0 }}{{ record.streak | abs }}</td>
       {% for split in (record.home, record.away, record.in_division, record.in_conference) %}<td>{{ split[0] }}–{{ split[1] }}</td>{% endfor %}

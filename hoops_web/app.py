@@ -242,17 +242,23 @@ def create_app(database: str, bundled_data: Path, google_client_id: str | None =
 
     @app.get("/standings")
     def show_standings():
-        season = seasons.get_season()
-        day = get_date(season)
-        return render_template("standings.html", season=season, day=day, standings=season.get_standings(day), conferences=CONFERENCES)
+        viewed = get_viewed_season()
+        return render_template("standings.html", **viewed, standings=viewed["season"].get_standings(), conferences=CONFERENCES)
 
     @app.get("/stats")
     def show_stats():
-        season = seasons.get_season()
-        day, playoffs = get_date(season), access.is_admin and request.args.get("playoffs") == "1"
-        view = request.args.get("view", "leaders")
-        return render_template("stats.html", season=season, day=day, playoffs=playoffs, view=view, categories=LEADER_CATEGORIES,
-                               statistics=season.get_statistics(day, playoffs))
+        viewed, playoffs = get_viewed_season(), access.is_admin and request.args.get("playoffs") == "1"
+        return render_template("stats.html", **viewed, playoffs=playoffs, view=request.args.get("view", "leaders"), categories=LEADER_CATEGORIES,
+                               statistics=viewed["season"].get_statistics(playoffs=playoffs))
+
+    def get_viewed_season() -> dict:
+        past_names, name = history.get_past_season_names(), request.args.get("season")
+        if name in past_names:
+            season, day = history.get_past_season(name), None
+        else:
+            season, name = seasons.get_season(), seasons.data.season
+            day = season.last_date
+        return {"season": season, "season_name": name, "season_names": [seasons.data.season, *past_names], "day": day}
 
     @app.get("/draft-rights")
     def show_draft_rights():

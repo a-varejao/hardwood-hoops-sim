@@ -4,11 +4,12 @@ import sqlite3
 from pathlib import Path
 
 from hoops_sim.google_sheet import GoogleSheetService
-from hoops_sim.league_data import LEAGUE_FILE
+from hoops_sim.league_data import LEAGUE_FILE, TEAMS_FILE
 
 from .enums import Source, Stage
-from .history_service import HISTORY_FILE
+from .history_service import HISTORY_FILE, PAST_SEASONS_FILE
 from .league_games import PlayedDay, PlayedGame
+from .past_season import PastSeason
 from .season_summary import SeasonSummarizer, SeasonSummary
 
 GM_DATABASE = Path(os.environ.get("HOOPS_GM_DB", r"C:\AI-Apps\Hardwood Hoops GM\data\hh_data.sqlite"))
@@ -83,8 +84,11 @@ def export_history(data_folder: Path = DATA_FOLDER) -> Path:
     connection.row_factory = sqlite3.Row
     abbreviations = {row["name"]: row["abbrev"] for row in connection.execute("SELECT name, abbrev FROM teams")} | OLD_ABBREVIATIONS
     seasons = [row["season"] for row in connection.execute("SELECT DISTINCT season FROM games WHERE round IN ('Finals', 'HH Finals') ORDER BY season")]
-    summaries = [summarize_season(connection, season, abbreviations) for season in seasons]
+    games = {season: get_season_games(connection, season) for season in seasons}
+    team_names = {season: get_team_names(connection, season, abbreviations) for season in seasons}
     connection.close()
+    summaries = [summarize_season(season, team_names[season], games[season]) for season in seasons]
+    save_past_seasons(Path(data_folder), team_names, games)
 
     file = Path(data_folder) / HISTORY_FILE
     awards = json.loads(file.read_text(encoding="utf-8"))["awards"] if file.exists() else []
@@ -92,15 +96,31 @@ def export_history(data_folder: Path = DATA_FOLDER) -> Path:
     return file
 
 
-def summarize_season(connection: sqlite3.Connection, season: str, abbreviations: dict[str, str]) -> SeasonSummary:
+def get_team_names(connection: sqlite3.Connection, season: str, abbreviations: dict[str, str]) -> dict[int, list[str]]:
+    rows = connection.execute("SELECT DISTINCT home_team_id, home_team_name FROM games WHERE season = ? AND competition = 'regular' ORDER BY played_at, game_id", (season,))
+    return {team_id: [name, abbreviations[name]] for team_id, name in rows}
+
+
+def get_season_games(connection: sqlite3.Connection, season: str) -> list[PlayedGame]:
     rows = [dict(row) for row in connection.execute("""SELECT * FROM games WHERE season = ? AND competition IN ('regular', 'play_in', 'playoffs')
                                                        ORDER BY played_at, game_id""", (season,))]
     get_series_game = lambda row: (row["round"], *sorted((row["home_team_id"], row["away_team_id"])), row["game_number"] or row["game_id"], row["home_pts"], row["away_pts"])
     rows = list({get_series_game(row): row for row in reversed(rows)}.values())[::-1]
     boxes = get_box_scores([dict(row) for row in connection.execute("SELECT * FROM box_scores WHERE game_id IN (SELECT game_id FROM games WHERE season = ?) ORDER BY game_id, line_idx", (season,))])
-    games = [PlayedGame(row["played_at"], row["home_team_id"], row["away_team_id"], STAGES.get(row["round"], Stage.REGULAR), str(row["game_id"]), home_pts=row["home_pts"],
+    return [PlayedGame(row["played_at"], row["home_team_id"], row["away_team_id"], STAGES.get(row["round"], Stage.REGULAR), str(row["game_id"]), home_pts=row["home_pts"],
                         away_pts=row["away_pts"], home_box=boxes[row["game_id"], "home"], away_box=boxes[row["game_id"], "away"]) for row in rows]
-    teams = {row["home_team_id"]: [row["home_team_name"], abbreviations[row["home_team_name"]]] for row in rows}
+
+
+def save_past_seasons(data_folder: Path, team_names: dict[str, dict], games: dict[str, list[PlayedGame]]) -> None:
+    teams = {team["team_id"]: team for team in json.loads((data_folder / TEAMS_FILE).read_text(encoding="utf-8"))}
+    past_seasons = {}
+    for season, names in team_names.items():
+        renamed = {team_id: team | dict(zip(("name", "abbrev"), names[team_id])) for team_id, team in teams.items()}
+        past_seasons[season] = PastSeason.from_games(renamed, {}, games[season]).to_json()
+    (data_folder / PAST_SEASONS_FILE).write_text(json.dumps(past_seasons, ensure_ascii=False), encoding="utf-8")
+
+
+def summarize_season(season: str, teams: dict[int, list[str]], games: list[PlayedGame]) -> SeasonSummary:
     return SeasonSummarizer(season, teams, [PlayedDay(game.date, Source.NBA_LIVE, [game]) for game in games]).summarize()
 
 

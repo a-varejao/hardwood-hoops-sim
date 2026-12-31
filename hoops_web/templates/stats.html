@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% from "parts.html" import team_link, date_picker, copy_button %}
-{% macro tab(text, value) %}<a href="{{ url_for('show_stats', view=value, date=day, playoffs=1 if playoffs else None) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
+{% from "parts.html" import team_link, season_picker, copy_button %}
+{% macro tab(text, value) %}<a href="{{ url_for('show_stats', view=value, season=season_name if not day else None, playoffs=1 if playoffs else None) }}" {% if view == value %}aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
 {% block title %}Stats{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>{{ "Playoff stats" if playoffs else "Stats" }}</h1><p>Through {{ day | long_date }}</p></div>
+  <div><h1>{{ "Playoff stats" if playoffs else "Stats" }}</h1>{% if day %}<p>Through {{ day | long_date }}</p>{% endif %}</div>
   <div class="row">
-    {{ date_picker(season, day) }}
-    {% if is_admin %}<a class="button" href="{{ url_for('show_stats', view=view, playoffs=None if playoffs else 1) }}">{{ "Regular season" if playoffs else "Playoffs" }}</a>{% endif %}
-    {% if is_admin and day in season.days and not playoffs %}{{ copy_button("Copy post", url_for("get_day_post", kind=view, day=day), main=True) }}{% endif %}
+    {{ season_picker(season_names, season_name) }}
+    {% if is_admin %}<a class="button" href="{{ url_for('show_stats', view=view, season=season_name if not day else None, playoffs=None if playoffs else 1) }}">{{ "Regular season" if playoffs else "Playoffs" }}</a>{% endif %}
+    {% if is_admin and day and not playoffs %}{{ copy_button("Copy post", url_for("get_day_post", kind=view, day=day), main=True) }}{% endif %}
   </div>
 </div>
 <div class="switch">{{ tab("Leaders", "leaders") }}{{ tab("Players", "players") }}{{ tab("Teams", "teams") }}</div>
@@ -19,7 +19,7 @@
     <thead><tr><th>Player</th><th>Team</th><th>G</th><th>GS</th><th>Min</th><th>FG%</th><th>3P%</th><th>FT%</th><th>TO</th><th>Blk</th><th>Stl</th><th>Reb</th><th>Ast</th><th>Pts</th></tr></thead>
     <tbody>
     {% for player in statistics.get_leaders("pts", 1000, everyone=True) %}
-    <tr><th>{{ player.name }}</th><td class="left">{{ team_link(teams[player.team_id], short=True) }}</td><td>{{ player.games }}</td><td>{{ player.starts }}</td><td>{{ "%.1f" | format(player.minutes / player.games) }}</td>
+    <tr><th>{{ player.name }}</th><td class="left">{{ team_link(season.teams[player.team_id], short=True) }}</td><td>{{ player.games }}</td><td>{{ player.starts }}</td><td>{{ "%.1f" | format(player.minutes / player.games) }}</td>
       {% for kind in ("fg", "tp", "ft") %}<td title="{{ player[kind ~ 'm'] }}/{{ player[kind ~ 'a'] }}">{{ "%.1f" | format(player.get_shooting(kind)) }}</td>{% endfor %}
       {% for stat in ("tov", "blk", "stl", "reb", "ast", "pts") %}<td>{{ "%.1f" | format(player.get_average(stat)) }}</td>{% endfor %}</tr>
     {% endfor %}
@@ -31,7 +31,7 @@
   <thead><tr><th>Team</th><th>G</th><th>FG%</th><th>3P%</th><th>FT%</th><th>TO</th><th>Blk</th><th>Stl</th><th>Reb</th><th>Ast</th><th>For</th><th>Against</th><th>Diff</th></tr></thead>
   <tbody>
   {% for team in statistics.teams.values() if team.games %}
-  <tr><th>{{ team_link(teams[team.team_id]) }}</th><td>{{ team.games }}</td>
+  <tr><th>{{ team_link(season.teams[team.team_id]) }}</th><td>{{ team.games }}</td>
     {% for kind in ("fg", "tp", "ft") %}<td>{{ "%.1f" | format(team.get_shooting(kind)) }}</td>{% endfor %}
     {% for stat in ("tov", "blk", "stl", "reb", "ast", "pts") %}<td>{{ "%.1f" | format(team.get_average(stat)) }}</td>{% endfor %}
     <td>{{ "%.1f" | format(team.points_against / team.games) }}</td><td>{{ "%+.1f" | format(team.average_margin) }}</td></tr>
@@ -43,7 +43,7 @@
   {% for stat, (label, count) in categories.items() %}
   <section class="card"><h2>{{ label }} per game</h2>
     <table class="stats"><tbody>
-      {% for player in statistics.get_leaders(stat, 10) %}<tr><td>{{ loop.index }}</td><th>{{ player.name }}</th><td class="left">{{ team_link(teams[player.team_id], short=True) }}</td><td><b>{{ ("%.2f" if stat in ("blk", "stl") else "%.1f") | format(player.get_average(stat)) }}</b></td></tr>{% endfor %}
+      {% for player in statistics.get_leaders(stat, 10) %}<tr><td>{{ loop.index }}</td><th>{{ player.name }}</th><td class="left">{{ team_link(season.teams[player.team_id], short=True) }}</td><td><b>{{ ("%.2f" if stat in ("blk", "stl") else "%.1f") | format(player.get_average(stat)) }}</b></td></tr>{% endfor %}
     </tbody></table>
   </section>
   {% endfor %}

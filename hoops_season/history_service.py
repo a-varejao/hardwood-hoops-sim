@@ -2,11 +2,13 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from .past_season import PastSeason
 from .season_service import CURRENT_SEASON, SeasonService
 from .season_store import SeasonStore
 from .season_summary import SeasonSummarizer, SeasonSummary
 
-HISTORY_FILE = "history.json"
+HISTORY_FILE, PAST_SEASONS_FILE = "history.json", "past_seasons.json"
+PAST_SEASON = "past-seasons/"
 SUMMARY, AWARDS, COUNTS = "history/", "league-awards", "season-counts"
 CHAMPION_AWARD = "Chris Mullin Championship Trophy"
 
@@ -23,6 +25,7 @@ class HistoryService:
         self.store, self.seasons = store, seasons
         self.saved = json.loads((data_folder / HISTORY_FILE).read_text(encoding="utf-8"))
         self.past = [SeasonSummary.from_json(summary) for summary in self.saved["seasons"]]
+        self.past_seasons = json.loads((data_folder / PAST_SEASONS_FILE).read_text(encoding="utf-8"))
         self.current = None, None
 
     @property
@@ -38,11 +41,25 @@ class HistoryService:
         current = [self._summarize_current_season()] if self.counts_current_season else []
         return sorted((summary for summary in self.past + finished + current if summary.players), key=lambda summary: summary.season)
 
+    def get_past_season_names(self) -> list[str]:
+        stored = [name.removeprefix(PAST_SEASON) for name in self.store.get_file_times() if name.startswith(PAST_SEASON)]
+        return sorted([*self.past_seasons, *stored], reverse=True)
+
+    def get_past_season(self, name: str) -> PastSeason:
+        saved = self.past_seasons.get(name) or json.loads(self.store.get_text(PAST_SEASON + name))
+        return PastSeason.from_json(saved, self.seasons.data.teams, self.seasons.data.players)
+
     def put_away_season(self) -> None:
         if self.counts_current_season:
             summary = self._summarize_current_season()
             if summary.players:
                 self.store.save_file(SUMMARY + summary.season, json.dumps(summary.to_json(), ensure_ascii=False).encode())
+                self._save_past_season(summary.season)
+
+    def _save_past_season(self, name: str) -> None:
+        season = self.seasons.get_season()
+        past_season = PastSeason.from_games(season.teams, season.players, season.games)
+        self.store.save_file(PAST_SEASON + name, json.dumps(past_season.to_json(), ensure_ascii=False).encode())
 
     def _summarize_current_season(self) -> SeasonSummary:
         days, data = self.store.get_days(CURRENT_SEASON), self.seasons.data

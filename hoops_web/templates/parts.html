@@ -3,7 +3,9 @@
 {%- endmacro %}
 
 {% macro team_link(team, short=False) -%}
+{% if team.has_moved %}{{ team.abbrev if short else team.name }}{% else -%}
 <a class="team" style="--team: {{ team.color if team.color == 'darkred' else '#' ~ team.color }}" href="{{ url_for('home', team_id=team.team_id) }}"><img src="{{ team.small_logo }}" alt="" width="22" height="22" loading="lazy">{{ team.abbrev if short else team.name }}</a>
+{%- endif %}
 {%- endmacro %}
 
 {% macro result_row(game, team_id, teams, short=False) -%}
@@ -28,6 +30,13 @@
 <form class="date-picker" method="get">
   {% for key, value in request.args.items() if key != "date" %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
   <label>Date <input type="date" name="date" value="{{ day }}" min="{{ season.get_dates() | first }}" max="{{ season.get_dates() | last }}" data-submit></label>
+</form>
+{%- endmacro %}
+
+{% macro season_picker(names, chosen) -%}
+<form method="get">
+  {% for key, value in request.args.items() if key != "season" %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+  <select name="season" aria-label="Season" data-submit>{% for name in names %}<option {% if name == chosen %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
 </form>
 {%- endmacro %}
 

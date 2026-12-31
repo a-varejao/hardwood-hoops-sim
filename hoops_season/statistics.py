@@ -5,6 +5,8 @@ from .league_games import PlayedGame
 
 COUNTED = ("fgm", "fga", "tpm", "tpa", "ftm", "fta", "tov", "blk", "stl", "reb", "ast", "pts")
 DETAILED = ("orb", "drb", "pf")
+SAVED_FOR_PLAYERS = ("player_id", "name", "team_id", "starts", "games", "minutes", *COUNTED)
+SAVED_FOR_TEAMS = ("team_id", "points_against", "games", "minutes", *COUNTED)
 FREE_THROW_CHANCES = 0.44
 USUAL_OFFENSIVE_REBOUNDS = 0.26
 LEADER_CATEGORIES = {"pts": ("Points", 30), "reb": ("Rebounds", 10), "ast": ("Assists", 10), "blk": ("Blocks", 10), "stl": ("Steals", 10)}
@@ -108,6 +110,21 @@ class Statistics:
             possessions = (estimate_possessions(game.home_box) + estimate_possessions(game.away_box)) / 2
             for team_id in game.team_ids:
                 self._add_game(game, team_id, possessions)
+
+    def to_json(self) -> dict:
+        return {"players": [[getattr(player, name) for name in SAVED_FOR_PLAYERS] for player in self.players.values()],
+                "teams": [[getattr(team, name) for name in SAVED_FOR_TEAMS] for team in self.teams.values()]}
+
+    @classmethod
+    def from_json(cls, teams: dict[int, dict], league_players: dict[int, dict], saved: dict) -> "Statistics":
+        statistics = cls(teams, league_players, [])
+        for row in saved["players"]:
+            player = PlayerTotals(**dict(zip(SAVED_FOR_PLAYERS, row)))
+            statistics.players[player.player_id] = player
+        for row in saved["teams"]:
+            team = TeamTotals(**dict(zip(SAVED_FOR_TEAMS, row)))
+            statistics.teams[team.team_id] = team
+        return statistics
 
     def _add_game(self, game: PlayedGame, team_id: int, possessions: float) -> None:
         box, team = game.get_box(team_id), self.teams[team_id]

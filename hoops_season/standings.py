@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from .enums import Stage
 from .league_games import PlayedGame
@@ -60,6 +60,17 @@ class Standings:
                 home, away = self.records[game.home_team_id], self.records[game.away_team_id]
                 home.add_game(game, away)
                 away.add_game(game, home)
+
+    def to_json(self) -> list[dict]:
+        return [asdict(record) for record in self.records.values()]
+
+    @classmethod
+    def from_json(cls, teams: dict[int, dict], saved: list[dict]) -> "Standings":
+        standings = cls(teams, [])
+        for record in saved:
+            against = {int(team_id): split for team_id, split in record["against"].items()}
+            standings.records[record["team_id"]] = TeamRecord(**record | {"against": against})
+        return standings
 
     @property
     def is_final(self) -> bool:
