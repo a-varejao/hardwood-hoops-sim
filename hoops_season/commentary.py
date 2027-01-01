@@ -4,6 +4,7 @@ from itertools import groupby
 from zlib import crc32
 
 from hoops_sim.game import Play
+from hoops_sim.substitutions import FOUL_LIMIT
 
 from .play_reader import Facts, Kind, read_play
 from .wording import get_options
@@ -133,7 +134,7 @@ class Commentary:
     def _add_foul(self, side: bool, name: str, period: int) -> str:
         totals = self.tallies[side, name].totals
         totals["fouls"] += 1
-        return f"That's {name}'s {get_ordinal(totals['fouls'])} foul." if totals["fouls"] >= (4 if period <= 3 else 5) else ""
+        return f"That's {name}'s {get_ordinal(totals['fouls'])} foul." if (4 if period <= 3 else 5) <= totals["fouls"] <= FOUL_LIMIT else ""
 
     def _get_score_notes(self, play: Play, facts: Facts, before: dict[bool, int]) -> list[str]:
         side = play.is_home

@@ -351,7 +351,8 @@ class Game:
         return lineup[-1]
 
     def call_foul(self, foul_rates: list[float]) -> PlayerGame:
-        fouler = self.pick(self.defense.lineup, foul_rates)
+        rates = [0.0 if player.box.pf >= FOUL_LIMIT else rate for player, rate in zip(self.defense.lineup, foul_rates)]
+        fouler = self.pick(self.defense.lineup, rates)
         fouler.box.pf += 1
         self.defense.fouls += 1
         self.defense.late_fouls += self.clock <= 120

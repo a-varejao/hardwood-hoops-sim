@@ -1,6 +1,7 @@
 from dataclasses import asdict, dataclass, field
 
 from hoops_sim.game import Play
+from hoops_sim.substitutions import FOUL_LIMIT
 
 from .enums import Stage
 
@@ -67,4 +68,6 @@ class PlayedDay:
     @classmethod
     def from_json(cls, day: dict) -> "PlayedDay":
         games = [PlayedGame(**{**game, "stage": Stage(game["stage"])}) for game in day["games"]]
+        for line in (line for game in games for line in game.home_box + game.away_box if line.get("pf")):
+            line["pf"] = min(FOUL_LIMIT, line["pf"])
         return cls(day["date"], day["source"], games, day["lineup_changes"])
