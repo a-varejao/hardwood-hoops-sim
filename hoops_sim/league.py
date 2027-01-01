@@ -1,7 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
 
-from .impact import Impact, blend_impact
+from .impact import Impact, blend_impact, get_share
 from .league_data import LeagueData
 from .minutes_penalty import apply_minutes_penalty
 from .overall import add_league_overall
@@ -38,9 +38,11 @@ class League:
                 card = PlayerCard(player["name"], group, player_id, **group_averages[group])
             self.cards[player_id] = card
         metrics = [{player_id: Impact(row["epm_off"], row["epm_def"]) for player_id, row in epm.items()}]
+        shares = [{}]
         for table in data.impact_tables.values():
             metrics.append({player_id: Impact(*table.players[nba_id]) for player_id, nba_id in nba_ids.items() if nba_id in table.players})
-        self._add_impact(blend_impact(metrics, {player_id: card.minutes for player_id, card in self.cards.items()}))
+            shares.append({player_id: get_share(table.minutes[nba_id]) for player_id, nba_id in nba_ids.items() if nba_id in table.minutes})
+        self._add_impact(blend_impact(metrics, shares, {player_id: card.minutes for player_id, card in self.cards.items()}))
         self.measured = set().union(*metrics)
         self.raw_ratings = {player_id: Rating.from_impact(Impact(card.impact_off, card.impact_def)) for player_id, card in self.cards.items()}
         for player_id, card in self.cards.items():

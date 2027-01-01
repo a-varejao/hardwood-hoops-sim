@@ -1,5 +1,7 @@
 from typing import NamedTuple
 
+FULL_SHARE_MINUTES = 500
+
 
 class Impact(NamedTuple):
     offense: float
@@ -9,15 +11,21 @@ class Impact(NamedTuple):
 class ImpactTable(NamedTuple):
     date: str
     players: dict[str, list[float]]
+    minutes: dict[str, float] = {}
 
 
-def blend_impact(metrics: list[dict[int, Impact]], minutes: dict[int, float]) -> dict[int, Impact]:
-    first, *others = metrics
-    alike = [first, *(match_spread(metric, first, minutes) for metric in others if metric.keys() & first.keys())]
+def get_share(minutes: float) -> float:
+    return min(1.0, max(1.0, minutes) / FULL_SHARE_MINUTES)
+
+
+def blend_impact(metrics: list[dict[int, Impact]], shares: list[dict[int, float]], minutes: dict[int, float]) -> dict[int, Impact]:
+    first = metrics[0]
+    alike = [first, *(match_spread(metric, first, minutes) if metric.keys() & first.keys() else {} for metric in metrics[1:])]
     blended = {}
     for player_id in sorted(set().union(*alike)):
-        ratings = [metric[player_id] for metric in alike if player_id in metric]
-        blended[player_id] = Impact(*(sum(side) / len(ratings) for side in zip(*ratings)))
+        ratings = [(metric[player_id], share.get(player_id, 1.0)) for metric, share in zip(alike, shares) if player_id in metric]
+        total = sum(share for _, share in ratings)
+        blended[player_id] = Impact(*(sum(impact[side] * share for impact, share in ratings) / total for side in range(len(Impact._fields))))
     return blended
 
 

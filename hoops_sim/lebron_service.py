@@ -25,4 +25,4 @@ class LebronService:
 def read_table(text: str) -> ImpactTable:
     rows = [row for row in csv.DictReader(io.StringIO(text)) if row["nba_id"] and row["o_lebron"] and row["d_lebron"]]
     players = {row["nba_id"]: [float(row["o_lebron"]), float(row["d_lebron"])] for row in rows}
-    return ImpactTable(max((row["scraped_at"][:10] for row in rows), default=""), players)
+    return ImpactTable(max((row["scraped_at"][:10] for row in rows), default=""), players, {row["nba_id"]: float(row["min"]) for row in rows})

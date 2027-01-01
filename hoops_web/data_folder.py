@@ -65,7 +65,7 @@ class DataFolder:
         file = IMPACT_FILES[name]
         saved = json.loads((self.path / file).read_text(encoding="utf-8"))
         table = IMPACT_SERVICES[name]().get_table()
-        if table.date <= saved["date"]:
+        if table.date < saved["date"] or table._asdict() == saved:
             return False
         self._save(file, json.dumps(table._asdict()).encode())
         return True
