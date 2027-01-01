@@ -13,7 +13,7 @@ POSITIONS = ("C", "PF", "SF", "SG", "PG")
 
 class GoogleSheetService:
     def get_tab(self, name: str) -> list[list[str]]:
-        query = urllib.parse.urlencode({"tqx": "out:csv", "sheet": name})
+        query = urllib.parse.urlencode({"tqx": "out:csv", "sheet": name, "headers": 1})
         request = urllib.request.Request(f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?{query}", headers=HEADERS)
         with urllib.request.urlopen(request, timeout=60) as response:
             return list(csv.reader(io.StringIO(response.read().decode("utf-8"))))
